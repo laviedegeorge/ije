@@ -1,22 +1,20 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { event } from "@/config/event";
-import { RSVP_FIELD, RSVP_HONEYPOT_FIELD } from "@/util/rsvpForm";
-import { POST } from "@/pages/api/rsvp";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/util/googleSheetsApi", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/util/googleSheetsApi")>()),
-	appendRowsToSheet: vi.fn().mockResolvedValue({ ok: true }),
-	readSheetValues: vi.fn(),
+vi.mock("@/lib/db", async () => (await import("@/test/fakeDb")).fakeDbModule);
+vi.mock("@/util/notify", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/util/notify")>()),
+	sendTelegram: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { appendRowsToSheet, readSheetValues } from "@/util/googleSheetsApi";
-import { RSVP_HEADERS } from "@/util/rsvpSheet";
-
-/** An RSVPs tab row with only the given columns filled. */
-const rsvpRow = (cells: Record<string, string>) => RSVP_HEADERS.map((h) => cells[h] ?? "");
+import { fakeDb, seedGuest } from "@/test/fakeDb";
+import { sendTelegram } from "@/util/notify";
+import { RSVP_FIELD, RSVP_HONEYPOT_FIELD } from "@/util/rsvpForm";
+import { listRsvps } from "@/util/rsvpStore";
+import { POST } from "@/pages/api/rsvp";
 
 const validForm = (extra: Record<string, string> = {}): FormData => {
 	const f = new FormData();
+	f.set("c", "ADA111");
 	f.set(RSVP_FIELD.fullName, "Ada Okonkwo");
 	f.set(RSVP_FIELD.email, "ada@example.com");
 	f.set(RSVP_FIELD.phone, "+2348031234567");
@@ -26,7 +24,7 @@ const validForm = (extra: Record<string, string> = {}): FormData => {
 	return f;
 };
 
-const post = (form: FormData): Promise<Response> => {
+const post = async (form: FormData): Promise<Response> => {
 	const request = new Request("https://site.test/api/rsvp", {
 		method: "POST",
 		body: form,
@@ -34,86 +32,95 @@ const post = (form: FormData): Promise<Response> => {
 	return POST({ request } as Parameters<typeof POST>[0]);
 };
 
-beforeEach(() => {
-	vi.stubEnv("APPS_SCRIPT_URL", "https://script.google.com/macros/s/fake/exec");
-	vi.stubEnv("APPS_SCRIPT_SECRET", "fake-secret");
-	vi.mocked(appendRowsToSheet).mockClear().mockResolvedValue({ ok: true });
-	vi.mocked(readSheetValues).mockResolvedValue({ ok: true, values: [[...RSVP_HEADERS]] });
-});
-
-afterEach(() => {
-	vi.unstubAllEnvs();
-	vi.restoreAllMocks();
+beforeEach(async () => {
+	fakeDb.reset();
+	vi.mocked(sendTelegram).mockClear();
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	await seedGuest({ code: "ADA111", name: "Ada Okonkwo", plusOne: 1 });
+	await seedGuest({ code: "CHI222", name: "Chidi Okafor" });
 });
 
 describe("POST /api/rsvp", () => {
-	it("returns 503 when the Apps Script is not configured", async () => {
-		vi.stubEnv("APPS_SCRIPT_URL", "");
-
+	it("returns 503 when there's no database", async () => {
+		fakeDb.configured = false;
 		const res = await post(validForm());
 		expect(res.status).toBe(503);
 		expect(await res.json()).toMatchObject({ ok: false, kind: "not_configured" });
-		expect(appendRowsToSheet).not.toHaveBeenCalled();
 	});
 
 	it("silently accepts and drops honeypot (spam) submissions", async () => {
 		const res = await post(validForm({ [RSVP_HONEYPOT_FIELD]: "buy-cheap-stuff" }));
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({ ok: true });
-		expect(appendRowsToSheet).not.toHaveBeenCalled();
+		expect(await listRsvps()).toEqual([]);
+	});
+
+	it("only takes replies from invited guests", async () => {
+		expect((await post(validForm({ c: "NOPE00" }))).status).toBe(403);
+		const noCode = validForm();
+		noCode.delete("c");
+		expect((await post(noCode)).status).toBe(403);
+		expect(await listRsvps()).toEqual([]);
 	});
 
 	it("returns 400 with field errors for invalid input", async () => {
-		const form = validForm({ [RSVP_FIELD.email]: "not-an-email" });
-		const res = await post(form);
+		const res = await post(validForm({ [RSVP_FIELD.email]: "not-an-email" }));
 		expect(res.status).toBe(400);
 		const body = await res.json();
 		expect(body).toMatchObject({ ok: false, kind: "validation" });
 		expect(body.fieldErrors[RSVP_FIELD.email]).toBeDefined();
-		expect(appendRowsToSheet).not.toHaveBeenCalled();
+		expect(await listRsvps()).toEqual([]);
 	});
 
-	it("forwards a valid submission and returns ok", async () => {
-		const res = await post(validForm());
+	it("saves a yes against the guest and tells the couple", async () => {
+		const res = await post(
+			validForm({ [RSVP_FIELD.phone]: "0803 123 4567", [RSVP_FIELD.hasPlusOne]: "yes", [RSVP_FIELD.plusOneName]: "Jordan Lee" }),
+		);
 		expect(res.status).toBe(200);
 		expect(await res.json()).toEqual({ ok: true });
-		expect(appendRowsToSheet).toHaveBeenCalledTimes(1);
-		expect(appendRowsToSheet).toHaveBeenCalledWith(
-			event.sheets.rsvp,
-			expect.any(Array),
-			expect.objectContaining({ headers: expect.any(Array) }),
-		);
-	});
-
-	it("refuses a second RSVP from the same phone number, however it's formatted", async () => {
-		vi.mocked(readSheetValues).mockResolvedValue({
-			ok: true,
-			values: [
-				[...RSVP_HEADERS],
-				rsvpRow({ "Submitted At": "2026-10-01T10:00:00Z", "Full Name": "Ada", "Guest Role": "Primary", Phone: "+234 803 123 4567" }),
-			],
+		const [reply] = await listRsvps();
+		expect(reply).toMatchObject({
+			guestId: fakeDb.guest.rows[0].id,
+			name: "Ada Okonkwo",
+			attending: true,
+			phone: "+2348031234567",
+			country: "nigeria",
+			traditional: true,
+			white: false,
+			plusOneName: "Jordan Lee",
 		});
-		const res = await post(validForm({ [RSVP_FIELD.phone]: "08031234567" }));
-		expect(res.status).toBe(409);
-		expect(await res.json()).toMatchObject({ ok: false, kind: "duplicate" });
-		expect(appendRowsToSheet).not.toHaveBeenCalled();
+		expect(sendTelegram).toHaveBeenCalledWith(expect.stringMatching(/^🎉 New RSVP\nAda Okonkwo \(\+1 Jordan Lee\)/));
 	});
 
-	it("accepts a new phone number, and still saves when the RSVPs tab can't be read", async () => {
-		vi.mocked(readSheetValues).mockResolvedValue({
-			ok: true,
-			values: [[...RSVP_HEADERS], rsvpRow({ "Full Name": "Someone", "Guest Role": "Primary", Phone: "+2348099999999" })],
-		});
-		expect((await post(validForm({ [RSVP_FIELD.phone]: "+2348031234567" }))).status).toBe(200);
-
-		vi.mocked(readSheetValues).mockResolvedValue({ ok: false, reason: "upstream" });
-		expect((await post(validForm({ [RSVP_FIELD.phone]: "+2348031234567" }))).status).toBe(200);
-		expect(appendRowsToSheet).toHaveBeenCalledTimes(2);
+	it("ignores a plus one from a guest who wasn't given one", async () => {
+		await post(validForm({ c: "CHI222", [RSVP_FIELD.hasPlusOne]: "yes", [RSVP_FIELD.plusOneName]: "Someone" }));
+		expect((await listRsvps())[0]).toMatchObject({ name: "Ada Okonkwo", plusOneName: null });
 	});
 
-	it("returns 502 when the upstream sheet write fails", async () => {
-		vi.mocked(appendRowsToSheet).mockResolvedValueOnce({ ok: false, reason: "upstream" });
+	it("saves a no with only the name and message", async () => {
+		const no = new FormData();
+		no.set("c", "ada111");
+		no.set("attending", "no");
+		no.set(RSVP_FIELD.messageCouple, "Congratulations!");
+		expect((await post(no)).status).toBe(200);
+		expect(await listRsvps()).toEqual([
+			expect.objectContaining({ name: "Ada Okonkwo", attending: false, phone: null, traditional: false, message: "Congratulations!" }),
+		]);
+		expect(sendTelegram).toHaveBeenCalledWith("💌 RSVP: can't come\nAda Okonkwo\nMessage: Congratulations!");
+	});
 
+	it("changes the earlier reply when the guest replies again", async () => {
+		await post(validForm());
+		const no = validForm({ attending: "no" });
+		expect((await post(no)).status).toBe(200);
+		const replies = await listRsvps();
+		expect(replies).toHaveLength(1);
+		expect(replies[0]).toMatchObject({ attending: false, phone: null });
+		expect(sendTelegram).toHaveBeenLastCalledWith(expect.stringMatching(/^✏️ RSVP changed: can't come/));
+	});
+
+	it("returns 502 when the database write fails", async () => {
+		vi.spyOn(fakeDb.rsvp, "upsert").mockRejectedValueOnce(new Error("down"));
 		const res = await post(validForm());
 		expect(res.status).toBe(502);
 		expect(await res.json()).toMatchObject({ ok: false, kind: "upstream" });

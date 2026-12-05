@@ -20,9 +20,10 @@ describe("inviteMessage", () => {
 		);
 	});
 
-	it("greets RSVP guests as typed, or not at all", () => {
-		expect(inviteMessage("rsvp", "Mr. & Mrs. Anderson", link)).toMatch(/^Hi Mr\. & Mrs\. Anderson, .*Please RSVP here: https/);
-		expect(inviteMessage("rsvp", "  ", link)).toMatch(/^Cynthia & Kelechi would love/);
+	it("sends invited guests their invitation, greeted by first name", () => {
+		expect(inviteMessage("invite", "Ada Obi", link)).toBe(
+			`Hi Ada, Cynthia & Kelechi would love to celebrate with you! 💛 Here is your invitation. Open it to RSVP: ${link}`,
+		);
 	});
 });
 

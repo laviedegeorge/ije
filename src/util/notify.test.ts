@@ -65,7 +65,7 @@ describe("sendTelegram", () => {
 
 describe("messages", () => {
 	it("summarises an RSVP", () => {
-		expect(rsvpMessage(record())).toBe(
+		expect(rsvpMessage({ attending: true, record: record() })).toBe(
 			[
 				"🎉 New RSVP",
 				"Ada Obi (+1 Jordan Lee)",
@@ -79,8 +79,9 @@ describe("messages", () => {
 	});
 
 	it("leaves out empty details and names other countries", () => {
-		const text = rsvpMessage(
-			record({
+		const text = rsvpMessage({
+			attending: true,
+			record: record({
 				country_residence: "other",
 				other_country: "Ghana",
 				plus_one_name: null,
@@ -89,12 +90,21 @@ describe("messages", () => {
 				event_traditional: false,
 				message_couple: null,
 			}),
-		);
+		});
 		expect(text).toContain("Ada Obi\n");
 		expect(text).toContain("Events: White Wedding");
 		expect(text).toContain("From: Ghana\n");
 		expect(text).toContain("Phone: +447700900123");
 		expect(text).not.toMatch(/Email|Message|\+1 /);
+	});
+
+	it("says when a reply is a change, and who was invited", () => {
+		const text = rsvpMessage({ attending: true, record: record() }, { changed: true, invitedAs: "Ada Obi-Eze" });
+		expect(text.split("\n").slice(0, 2)).toEqual(["✏️ RSVP changed: coming", "Ada Obi (invited as Ada Obi-Eze) (+1 Jordan Lee)"]);
+	});
+
+	it("summarises a no", () => {
+		expect(rsvpMessage({ attending: false, name: "Ada Obi", message: null })).toBe("💌 RSVP: can't come\nAda Obi");
 	});
 
 	it("labels asoebi and groomsmen sign-ups", () => {

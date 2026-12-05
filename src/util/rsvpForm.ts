@@ -256,7 +256,7 @@ export const validateRsvpForm = (raw: ReturnType<typeof parseRsvpFormData>): Rsv
 	};
 };
 
-/** Normalized RSVP row sent to the Google Sheet webhook. */
+/** Normalized RSVP, as saved (see rsvpStore.ts). */
 export const buildRsvpRecord = (values: RsvpFormValues): RsvpRecord => ({
 	country_residence: values.country_residence,
 	other_country: values.other_country.trim() ? values.other_country.trim() : null,

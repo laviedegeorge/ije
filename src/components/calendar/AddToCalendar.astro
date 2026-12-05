@@ -4,7 +4,7 @@
  * renders both celebrations hidden; the form script reveals the ones the guest
  * chose with showChosenCelebrations(). The .ics files alert a week before.
  */
-import { celebrationEvents, schedulePageData } from "@/data/schedule";
+import { celebrationEventsFor, scheduleFor, scheduleNow } from "@/data/schedule";
 import { googleCalendarHref, icsHref, type CalendarEvent } from "@/util/calendar";
 
 interface Props {
@@ -14,7 +14,9 @@ interface Props {
 
 const { reminder } = Astro.props;
 
-const [tradDay, churchDay] = schedulePageData.days;
+const now = scheduleNow(Astro.url);
+const celebrationEvents = celebrationEventsFor(now);
+const [tradDay, churchDay] = scheduleFor(now).days;
 const celebrations = [
 	{ id: "traditional", label: tradDay.events[0].title, date: tradDay.dayLabel, event: celebrationEvents.traditional },
 	{ id: "white", label: churchDay.events[0].title, date: churchDay.dayLabel, event: celebrationEvents.white },

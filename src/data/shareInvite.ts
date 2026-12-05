@@ -1,11 +1,11 @@
 /**
  * What gets sent with a personal link from the admin page: the message for
  * each kind of invite, the invitation card shared alongside it, and the link
- * preview those pages show (/rsvp, /asoebi, /join).
+ * preview those pages show (the invitation on /, /asoebi, /join).
  */
 import { coupleNames, event } from "@/config/event";
 
-export type ShareKind = "rsvp" | "asoebi" | "groomsmen";
+export type ShareKind = "invite" | "asoebi" | "groomsmen";
 
 /** The link preview for personal invitation links. */
 export const invitePreviewImage = {
@@ -21,7 +21,7 @@ export const invitationCard = {
 
 const firstName = (name: string): string => name.trim().split(/\s+/)[0] ?? "";
 
-/** The message sent with a personal link. `name` is as typed (RSVP) or from the guest list. */
+/** The message sent with a personal link. `name` is from the guest list. */
 export const inviteMessage = (kind: ShareKind, name: string, link: string): string => {
 	switch (kind) {
 		case "groomsmen":
@@ -44,10 +44,8 @@ export const inviteMessage = (kind: ShareKind, name: string, link: string): stri
 			].join("\n");
 		case "asoebi":
 			return `Hi ${firstName(name)}, ${coupleNames} would love to celebrate with you! 💛 Please register your asoebi interest here: ${link}`;
-		case "rsvp":
-			return name.trim()
-				? `Hi ${name.trim()}, ${coupleNames} would love to celebrate with you! 💛 Please RSVP here: ${link}`
-				: `${coupleNames} would love to celebrate with you! 💛 Please RSVP here: ${link}`;
+		case "invite":
+			return `Hi ${firstName(name)}, ${coupleNames} would love to celebrate with you! 💛 Here is your invitation. Open it to RSVP: ${link}`;
 	}
 };
 

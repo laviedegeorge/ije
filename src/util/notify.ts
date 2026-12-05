@@ -4,12 +4,13 @@
  * alert is only logged; the guest's submission has already been saved.
  */
 import { INTEREST_EVENT_LABELS, type InterestValues } from "@/util/interestForm";
-import type { InviteListKind } from "@/util/inviteList";
+import type { InterestListKind } from "@/util/inviteList";
 import type { RsvpRecord } from "@/util/rsvpForm";
+import type { RsvpReply } from "@/util/rsvpStore";
 
 const TIMEOUT_MS = 5_000;
 
-// Same lookup as googleSheetsApi.ts: .env at build time, runtime variables on Vercel.
+// .env at build time, runtime variables on Vercel.
 const botToken = (): string =>
 	(import.meta.env.TELEGRAM_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || "").trim();
 const chatId = (): string =>
@@ -46,7 +47,23 @@ const COUNTRY_LABELS: Record<RsvpRecord["country_residence"], string> = {
 	other: "Other",
 };
 
-export const rsvpMessage = (r: RsvpRecord): string => {
+/**
+ * A new or changed reply. `invitedAs` is the name on the guest list, shown when the guest
+ * typed a different one.
+ */
+export const rsvpMessage = (reply: RsvpReply, opts: { changed?: boolean; invitedAs?: string } = {}): string => {
+	const name = reply.attending ? reply.record.full_name : reply.name;
+	const who = opts.invitedAs && opts.invitedAs !== name ? `${name} (invited as ${opts.invitedAs})` : name;
+
+	if (!reply.attending) {
+		return lines(
+			opts.changed ? "✏️ RSVP changed: can't come" : "💌 RSVP: can't come",
+			who,
+			reply.message && `Message: ${reply.message}`,
+		);
+	}
+
+	const r = reply.record;
 	const events = [r.event_traditional && "Traditional", r.event_white && "White Wedding"]
 		.filter(Boolean)
 		.join(" + ");
@@ -59,8 +76,8 @@ export const rsvpMessage = (r: RsvpRecord): string => {
 		.join(", ");
 
 	return lines(
-		"🎉 New RSVP",
-		`${r.full_name}${r.plus_one_name ? ` (+1 ${r.plus_one_name})` : ""}`,
+		opts.changed ? "✏️ RSVP changed: coming" : "🎉 New RSVP",
+		`${who}${r.plus_one_name ? ` (+1 ${r.plus_one_name})` : ""}`,
 		`Events: ${events}`,
 		`From: ${from}${travel ? ` (${travel})` : ""}`,
 		`Phone: ${r.phone}`,
@@ -70,12 +87,12 @@ export const rsvpMessage = (r: RsvpRecord): string => {
 	);
 };
 
-const INTEREST_TITLES: Record<InviteListKind, string> = {
+const INTEREST_TITLES: Record<InterestListKind, string> = {
 	asoebi: "👗 New asoebi interest",
 	join: "🤵 New groomsmen interest",
 };
 
-export const interestMessage = (list: InviteListKind, v: InterestValues): string =>
+export const interestMessage = (list: InterestListKind, v: InterestValues): string =>
 	lines(
 		INTEREST_TITLES[list],
 		v.full_name,

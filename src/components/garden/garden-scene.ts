@@ -1,7 +1,7 @@
 // A golden-hour garden ceremony built in three.js (adapted from Wedoo's Garden Experience
 // template): rows of chairs down an aisle runner, string lights overhead and a floral arbour.
-// Each chapter of the invitation is a place in the garden (an easel, a photo wall, a board, a
-// table) and a camera shot. garden.script.ts drives it through the handle returned by createGardenScene.
+// Each chapter of an invitation is a place in the garden (an easel, a photo wall, a board, a
+// signpost, a table) and a camera shot. garden.script.ts drives it through the handle returned by createGardenScene.
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
@@ -27,8 +27,11 @@ export const PLACES: Record<
   story: { desk: [[-1.3, 1.7, 6.4], [-4, 1.4, 3.6]], phone: [[-1, 1.9, 7.4], [-4, 1.4, 3.6]], side: "right", anchor: [-4, 2.25, 3.6] },
   memories: { desk: [[-1.4, 1.7, 2.2], [-5.2, 1.65, -0.6]], phone: [[-0.6, 1.8, 3.2], [-5.2, 1.65, -0.6]], side: "right", anchor: [-4.85, 2.45, -0.6] },
   days: { desk: [[0.3, 1.7, 0.2], [3.95, 1.3, -0.7]], phone: [[0.66, 1.45, 1.19], [3.95, 1.34, -0.7]], side: "left", anchor: [3.95, 2.25, -0.7] },
+  travel: { desk: [[1, 1.9, -0.8], [3.95, 1.7, -3.3]], phone: [[0.7, 2, 0.4], [3.95, 1.7, -3.3]], side: "left", anchor: [3.95, 2.95, -3.3] },
   // Shot from just outside the last chair on the right, so no chair back crowds the lens.
   ask: { desk: [[2.45, 1.6, 6.1], [3.45, 1, 4.35]], phone: [[2.55, 1.35, 6.0], [3.45, 1, 4.35]], side: "left", anchor: [3.5, 1.15, 4.3] },
+  // Between the chair rows and the hedge, so the shot looks over the last chairs at the table.
+  registry: { desk: [[2.45, 1.6, 3.4], [3.9, 0.85, 1.9]], phone: [[2.5, 1.7, 3.9], [3.9, 0.85, 1.9]], side: "left", anchor: [3.9, 1.35, 1.9] },
 };
 const INTRO: Shot = [[0, 3.4, 19.5], [0, 2.4, -7.5]];
 /** Centre of the floral arbour; the Welcome panel sits inside it. */
@@ -301,20 +304,27 @@ export function createGardenScene(
     for (let i = 0; i < 2500; i++) { g.fillStyle = `rgba(160,140,110,${rand() * 0.05})`; g.fillRect(rand() * w, rand() * h, 2, 2); }
     g.strokeStyle = "#b38a43"; g.lineWidth = 3; g.strokeRect(34, 34, w - 68, h - 68); g.lineWidth = 1; g.strokeRect(48, 48, w - 96, h - 96);
     g.textAlign = "center";
-    const [roleTop, ...roleRest] = content.ask.role.split(" ");
-    g.fillStyle = "#6e523c"; g.font = body(22 * LETTER, 600); g.fillText(`FROM ${content.from.toUpperCase()}, TO HER FF`, w / 2, 210, w - 110);
-    g.fillStyle = "#3a2e26"; g.font = display(104, "italic"); g.fillText(`${content.guestName},`, w / 2, 350, w - 110);
-    g.fillStyle = "#6d1f2f"; g.font = display(40, "italic"); g.fillText("will you be my", w / 2, 430, w - 110);
-    g.fillStyle = "#3a2e26"; g.font = display(84, "italic"); g.fillText(roleTop, w / 2, 530, w - 110);
-    g.fillText(`${roleRest.join(" ")}?`, w / 2, 620, w - 110);
+    const foot = content.card.foot.toUpperCase();
+    g.fillStyle = "#6e523c"; g.font = body(22 * LETTER, 600); g.fillText(content.card.top.toUpperCase(), w / 2, content.ask ? 210 : 230, w - 110);
+    if (content.ask) {
+      const [roleTop, ...roleRest] = content.ask.role.split(" ");
+      g.fillStyle = "#3a2e26"; g.font = display(104, "italic"); g.fillText(`${content.guestName},`, w / 2, 350, w - 110);
+      g.fillStyle = "#6d1f2f"; g.font = display(40, "italic"); g.fillText("will you be my", w / 2, 430, w - 110);
+      g.fillStyle = "#3a2e26"; g.font = display(84, "italic"); g.fillText(roleTop, w / 2, 530, w - 110);
+      g.fillText(`${roleRest.join(" ")}?`, w / 2, 620, w - 110);
+    } else {
+      g.fillStyle = "#3a2e26"; g.font = display(104, "italic"); g.fillText(content.names[0], w / 2, 400, w - 110);
+      g.fillStyle = "#6d1f2f"; g.font = display(70, "italic"); g.fillText("&", w / 2, 480);
+      g.fillStyle = "#3a2e26"; g.font = display(104, "italic"); g.fillText(content.names[1], w / 2, 590, w - 110);
+    }
     // On phones the card is seen small, so the details are larger, darker and heavier there.
     if (phone) {
-      g.fillStyle = "#3a2e26"; g.font = display(42, "600"); g.fillText(content.dateLabel, w / 2, 730, w - 110);
-      g.font = display(40, "500"); g.fillText(content.city, w / 2, 790, w - 110);
-      g.fillStyle = "#6e523c"; g.font = body(31, 700); g.fillText("FAMILY · FRIENDS · FOREVER", w / 2, 900, w - 110);
+      g.fillStyle = "#3a2e26"; g.font = display(42, "700"); g.fillText(content.dateLabel, w / 2, 730, w - 110);
+      g.font = display(40); g.fillText(content.city, w / 2, 790, w - 110);
+      g.fillStyle = "#6e523c"; g.font = body(31, 700); g.fillText(foot, w / 2, 900, w - 110);
     } else {
-      g.fillStyle = "#5c4a3d"; g.font = display(30); g.fillText(content.dateLabel, w / 2, 720); g.fillText(content.cardPlace, w / 2, 768, w - 110);
-      g.fillStyle = "#6e523c"; g.font = body(20, 600); g.fillText("FAMILY · FRIENDS · FOREVER", w / 2, 890);
+      g.fillStyle = "#5c4a3d"; g.font = display(30); g.fillText(content.dateLabel, w / 2, 720, w - 110); g.fillText(content.cardPlace, w / 2, 768, w - 110);
+      g.fillStyle = "#6e523c"; g.font = body(20, 600); g.fillText(foot, w / 2, 890, w - 110);
     }
   });
 
@@ -562,14 +572,17 @@ export function createGardenScene(
 
   // Chapters live in the garden: stories and pictures on the left, everything else on the right.
   // Each station's meshes carry their chapter id, so a click on them flies there.
+  // Only the invitation's own chapters are clickable; the other objects are scenery.
   const stations: THREE.Object3D[] = [];
+  const used = new Set(content.chapters.map((c) => c.id));
   const station = (obj: THREE.Object3D, id: ChapterId) => {
+    if (!used.has(id)) return obj;
     obj.traverse((o) => { o.userData.chapter = id; });
     stations.push(obj);
     return obj;
   };
 
-  // --- The question: the table with the invitation card ---
+  // --- RSVP, or the question on /ff: the table with the invitation card ---
   const TABLE = new T.Vector3(3.5, 0, 4.3);
   const tableTop = mesh(new T.LatheGeometry([[0, 0.76], [0.56, 0.76], [0.6, 0.72], [0.64, 0.4], [0.7, 0.02], [0, 0.02]].map(([x, y]) => new T.Vector2(x, y)), 40), M.linen, [TABLE.x, 0, TABLE.z]);
   const card = mesh(new T.BoxGeometry(0.34, 0.49, 0.006), [M.linen, M.linen, M.linen, M.linen, M.card, M.linen], [TABLE.x - 0.05, 1.0, TABLE.z + 0.05]);
@@ -607,12 +620,12 @@ export function createGardenScene(
   add(easel, new T.PlaneGeometry(0.68, 0.86), printMaterial(photoTex(content.story.portrait), { roughness: 0.4 }), [0, 1.35, 0.168], [-0.12, 0, 0]);
   station(easel, "story");
 
-  // --- The days: a painted board for the celebrations ---
+  // --- The days (schedule): a painted board for the celebrations ---
   const boardTex = letteredTex(640, 820, (g, w, h) => {
     g.fillStyle = "#502c16"; g.fillRect(0, 0, w, h);
     g.strokeStyle = "#deba7e"; g.lineWidth = 6; g.strokeRect(26, 26, w - 52, h - 52); g.lineWidth = 2; g.strokeRect(42, 42, w - 84, h - 84);
     g.textAlign = "center";
-    g.fillStyle = "#ead3a0"; g.font = display(66 * LETTER, "italic"); g.fillText("The days", w / 2, 150 + 10 * LETTER);
+    g.fillStyle = "#ead3a0"; g.font = display(66 * LETTER, "italic"); g.fillText(content.boardTitle, w / 2, 150 + 10 * LETTER, w - 100);
     content.gathering.items.slice(0, 3).forEach((item, i) => {
       const y = 300 + i * (phone ? 178 : 165);
       g.fillStyle = "#deba7e"; g.font = body(27 * LETTER, 700); g.fillText(item.boardWhen.toUpperCase(), w / 2, y, w - 100);
@@ -629,7 +642,56 @@ export function createGardenScene(
   add(board, new T.PlaneGeometry(0.9, 1.16), printMaterial(boardTex, { roughness: 0.85 }), [0, 1.34, 0.027]);
   station(board, "days");
 
-  // --- Memories: a photo wall on the left hedge ---
+  // --- Travel and dress: a signpost, beyond the board ---
+  if (content.signs?.length) {
+    const post = new T.Group();
+    post.position.set(3.95, 0, -3.3);
+    scene.add(post);
+    add(post, new T.CylinderGeometry(0.05, 0.06, 2.3, 12), M.wood, [0, 1.15, 0]);
+    const signTurns = [-0.5, -0.32, -0.42];
+    content.signs.slice(0, 3).forEach((text, i) => {
+      const tex = letteredTex(560, 120, (g, w, h) => {
+        g.fillStyle = "#f6f0e4"; g.fillRect(0, 0, w, h);
+        g.strokeStyle = "#c9a87c"; g.lineWidth = 6; g.strokeRect(6, 6, w - 12, h - 12);
+        const size = 46 * Math.min(LETTER, 1.2);
+        g.fillStyle = "#3a2e26"; g.font = body(size, 700); g.textAlign = "center"; g.fillText(`${text}  →`, w / 2, 60 + size * 0.36, w - 40);
+      });
+      const sign = new T.Group();
+      sign.position.y = 2 - i * 0.34;
+      sign.rotation.y = signTurns[i];
+      post.add(sign);
+      add(sign, new T.BoxGeometry(0.98, 0.22, 0.03), M.wood, [0.45, 0, 0]);
+      add(sign, new T.PlaneGeometry(0.94, 0.2), printMaterial(tex, { roughness: 0.85 }), [0.45, 0, 0.017]);
+    });
+    station(post, "travel");
+  }
+
+  // --- Registry: a small table of wrapped gifts, between the board and the RSVP table ---
+  if (used.has("registry")) {
+    const giftTable = new T.Group();
+    giftTable.position.set(3.9, 0, 1.9);
+    scene.add(giftTable);
+    add(giftTable, new T.CylinderGeometry(0.46, 0.46, 0.04, 32), M.linen, [0, 0.62, 0]);
+    add(giftTable, new T.CylinderGeometry(0.05, 0.09, 0.6, 12), M.wood, [0, 0.3, 0]);
+    // Ivory, burgundy, burnt orange and champagne, tied with gold ribbon.
+    ([
+      [0.34, 0.26, 0.3, "#f4ede2", -0.1, 0.64, -0.05, 0.3],
+      [0.26, 0.2, 0.24, "#6d1f2f", 0.2, 0.64, 0.12, -0.4],
+      [0.22, 0.2, 0.2, "#9f4b27", -0.08, 0.9, -0.04, 0.9],
+      [0.14, 0.12, 0.14, "#deba7e", 0.02, 0.64, 0.3, 0.6],
+    ] as const).forEach(([w, h, d, c, x, base, z, turn]) => {
+      const box = new T.Group();
+      box.position.set(x, base + h / 2, z);
+      box.rotation.y = turn;
+      giftTable.add(box);
+      add(box, new T.BoxGeometry(w, h, d), new T.MeshStandardMaterial({ color: col(c), roughness: 0.55 }), [0, 0, 0]);
+      add(box, new T.BoxGeometry(w + 0.004, h + 0.004, 0.03), M.gold, [0, 0, 0]);
+      add(box, new T.BoxGeometry(0.03, h + 0.004, d + 0.004), M.gold, [0, 0, 0]);
+    });
+    station(giftTable, "registry");
+  }
+
+  // --- Memories (gallery): a photo wall on the left hedge ---
   content.wall.slice(0, 3).forEach((wallPhoto, i) => {
     const y = i === 1 ? 1.5 : 1.7, z = [-2.3, -0.6, 1.1][i];
     station(mesh(new T.BoxGeometry(0.05, 0.92, 0.74), M.gold, [-4.92, y, z]), "memories");

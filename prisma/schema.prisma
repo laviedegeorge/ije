@@ -1,0 +1,94 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Someone on the guest list. Their code is the `c` of their personal links: /?n=ada&c=CODE opens
+/// the invitation (with the RSVP), and /asoebi and /join open those pages when they are ticked.
+model Guest {
+  id        String   @id @default(cuid())
+  /// Six letters and digits, without look-alikes (0/O, 1/I/L). See src/util/guestCode.ts.
+  code      String   @unique
+  name      String
+  /// One of GUEST_CATEGORIES in src/util/inviteLinks.ts.
+  category  String   @default("Others")
+  /// Where they came from: "Asoebi" and/or "Groomsmen" once a sign-up is confirmed.
+  source    String   @default("")
+  /// How many people they may bring. The RSVP form offers a plus one only when this is above 0.
+  plusOne   Int      @default(0)
+  asoebi    Boolean  @default(false)
+  groomsmen Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  rsvp      Rsvp?
+  signups   Signup[]
+
+  @@index([createdAt])
+}
+
+/// One reply to the invitation. A guest replies from their personal link, so a changed reply
+/// updates the same row (matched by guestId). Rows copied from the old Google Sheet have no guest.
+model Rsvp {
+  id                String   @id @default(cuid())
+  /// Order of first reply, never reused.
+  number            Int      @unique @default(autoincrement())
+  guestId           String?  @unique
+  guest             Guest?   @relation(fields: [guestId], references: [id], onDelete: SetNull)
+  name              String
+  attending         Boolean
+  /// E.164, e.g. +2348031234567. Contact only; null when declining.
+  phone             String?
+  email             String?
+  /// nigeria, uk, usa or other (then otherCountry says which).
+  country           String?
+  otherCountry      String?
+  traditional       Boolean  @default(false)
+  white             Boolean  @default(false)
+  plusOneName       String?
+  arrival           String?
+  departure         String?
+  notes             String?
+  relationship      String?
+  message           String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([createdAt])
+}
+
+enum SignupList {
+  asoebi
+  groomsmen
+}
+
+enum SignupStatus {
+  Pending
+  Confirmed
+  Declined
+}
+
+/// An asoebi (/asoebi) or groomsmen (/join) sign-up. One per guest per list.
+model Signup {
+  id        String       @id @default(cuid())
+  list      SignupList
+  guestId   String?
+  guest     Guest?       @relation(fields: [guestId], references: [id], onDelete: SetNull)
+  /// The guest's code when they signed up, kept if the guest is later removed.
+  code      String
+  name      String
+  email     String       @default("")
+  whatsapp  String
+  /// "Traditional", "White Wedding" or "Both" (INTEREST_EVENT_LABELS).
+  events    String
+  status    SignupStatus @default(Pending)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@unique([list, code])
+  @@index([list, createdAt])
+}

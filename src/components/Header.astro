@@ -1,9 +1,9 @@
 ---
-import { coupleNames, isPageEnabled } from "@/config/event";
+import { coupleNames } from "@/config/event";
 import { navItems } from "@/data/site-nav";
 
-const showRsvp = isPageEnabled("rsvp");
-const cta = { href: "/rsvp", label: "RSVP" } as const;
+// No RSVP button: guests RSVP from their personal invitation link (the home page), so it isn't
+// offered to everyone.
 
 const pathname = Astro.url.pathname;
 const isCurrent = (href: string): boolean => {
@@ -27,7 +27,6 @@ const isCurrent = (href: string): boolean => {
 				</a>
 
 				<div class="app-header__idle-actions">
-					{showRsvp ? <a class="app-header__cta" href={cta.href}>{cta.label}</a> : null}
 					<button
 						type="button"
 						class="app-header__menu"

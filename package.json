@@ -8,25 +8,34 @@
   "packageManager": "pnpm@11.28.1",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
+    "build": "prisma generate && prisma migrate deploy && astro build",
     "preview": "astro preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "astro": "astro"
+    "astro": "astro",
+    "postinstall": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:import-sheets": "node scripts/import-sheets.mjs"
   },
   "dependencies": {
     "@astrojs/vercel": "^10.0.6",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "@tailwindcss/vite": "^4.2.4",
     "@vercel/analytics": "^2.0.1",
     "astro": "^6.2.2",
     "intl-tel-input": "^29.5.3",
     "libphonenumber-js": "^1.13.14",
+    "pg": "8.16.3",
     "sass": "^1.99.0",
     "tailwindcss": "^4.2.4",
     "three": "0.147.0"
   },
   "devDependencies": {
+    "@types/pg": "^8.23.1",
     "@types/three": "0.147.0",
+    "dotenv": "^18.0.10",
+    "prisma": "7.10.1",
     "vitest": "^4.1.5"
   }
 }

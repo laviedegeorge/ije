@@ -5,11 +5,13 @@
  */
 interface Props {
   initials: string;
+  /** Above the envelope, e.g. "You are invited". */
+  kicker: string;
   from: string;
   guestName: string;
 }
 
-const { initials, from, guestName } = Astro.props;
+const { initials, kicker, from, guestName } = Astro.props;
 
 // The flap shape, shared by its outside face and its lined inside face.
 const FLAP = "M0 0H600V5C560 42 384 190 318 238Q300 252 282 238C216 190 40 42 0 5Z";
@@ -83,7 +85,7 @@ const halves = ["half half-left", "half half-right"];
     </defs>
   </svg>
 
-  <p class="kicker">For my FF</p>
+  <p class="kicker">{kicker}</p>
   <div class="envelope" data-envelope>
     <svg class="env-back" viewBox="0 0 600 400" preserveAspectRatio="none" aria-hidden="true">
       <rect width="600" height="400" rx="5" fill="url(#garden-paper-side)" filter="url(#garden-paper)" />

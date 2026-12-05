@@ -4,10 +4,11 @@ import ColorsOfTheDay from "@/components/ColorsOfTheDay.astro";
 import EventIcon from "@/components/EventIcon.astro";
 import { coupleFullNames, event } from "@/config/event";
 import { siteTitleSuffix } from "@/data/site-nav";
-import { schedulePageData } from "@/data/schedule";
+import { scheduleFor, scheduleNow } from "@/data/schedule";
 
 const title = `Schedule · ${siteTitleSuffix}`;
 const description = `Ceremony schedule for ${coupleFullNames}, including event dates and venues in ${event.locationLabel}.`;
+const schedulePageData = scheduleFor(scheduleNow(Astro.url));
 const canonicalHref = new URL("/schedule", Astro.url.origin).href;
 ---
 
@@ -40,27 +41,34 @@ const canonicalHref = new URL("/schedule", Astro.url.origin).href;
                   {event.timeLabel ? (
                     <p class="schedule-event-card__time">{event.timeLabel}</p>
                   ) : null}
-                  <p class="schedule-event-card__venue">{event.venue}</p>
-                  <p class="schedule-event-card__location">
-                    {event.mapHref ? (
-                      <a
-                        class="schedule-event-card__location-link"
-                        href={event.mapHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {event.location}
-                      </a>
-                    ) : (
-                      event.location
-                    )}
-                  </p>
+                  {event.venue ? (
+                    <p class="schedule-event-card__venue">{event.venue}</p>
+                  ) : null}
+                  {event.location ? (
+                    <p class="schedule-event-card__location">
+                      {event.mapHref ? (
+                        <a
+                          class="schedule-event-card__location-link"
+                          href={event.mapHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {event.location}
+                        </a>
+                      ) : (
+                        event.location
+                      )}
+                    </p>
+                  ) : null}
+                  {event.addressNote ? (
+                    <p class="schedule-event-card__location">{event.addressNote}</p>
+                  ) : null}
                   {event.colorsOfTheDay ? (
                     <ColorsOfTheDay colors={event.colorsOfTheDay} />
                   ) : null}
-                  {event.notes ? (
+                  {event.directions || event.notes ? (
                     <p class="schedule-event-card__notes copy-preserve-breaks">
-                      {event.notes}
+                      {[event.directions, event.notes].filter(Boolean).join("\n")}
                     </p>
                   ) : null}
                   <div class="schedule-event-card__actions">
@@ -420,6 +428,7 @@ const canonicalHref = new URL("/schedule", Astro.url.origin).href;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 1.75rem;
       justify-items: stretch;
+      align-items: stretch;
     }
 
     #church-wedding .schedule-day__events .schedule-event-card {
@@ -427,7 +436,8 @@ const canonicalHref = new URL("/schedule", Astro.url.origin).href;
       width: 100%;
     }
 
-    #church-wedding .schedule-day__events .schedule-event-card:last-child {
+    /* An odd card out is centred on a row of its own. */
+    #church-wedding .schedule-day__events .schedule-event-card:last-child:nth-child(odd) {
       grid-column: 1 / -1;
       max-width: 34rem;
       margin-inline: auto;

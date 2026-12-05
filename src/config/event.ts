@@ -44,13 +44,13 @@ export const event = {
   countdownLabel: "December 26, 2026",
 
   rsvpDeadline: {
-    iso: "2026-11-30",
-    label: "November 30, 2026",
+    iso: "2026-12-14",
+    label: "December 14, 2026",
   },
 
   /**
-   * WhatsApp number guests message to change an RSVP or registration (the site
-   * doesn't let them submit twice). International format.
+   * WhatsApp number guests message with questions, or to change an asoebi / groomsmen
+   * registration (those can't be sent twice). International format.
    */
   contactWhatsApp: "+2348062242901",
 
@@ -77,19 +77,8 @@ export const event = {
   comingSoon: ["travel"] as ("travel" | "registry")[],
 
   /**
-   * Tab names in the Google Sheet. They must match TABS in apps-script/Code.gs,
-   * whose "Set up tabs & protections" menu creates them.
-   */
-  sheets: {
-    rsvp: "RSVPs",
-    guests: "Guests",
-    asoebi: "Asoebi",
-    groomsmen: "Groomsmen",
-  },
-
-  /**
    * Site-wide password page (SITE_GATE_PASSWORD). When false the site is open;
-   * /asoebi and /join still require a valid invite code and /admin its ADMIN_CODE.
+   * the RSVP, /asoebi and /join still require a valid invite code and /admin its ADMIN_CODE.
    */
   passwordGate: false,
 
