@@ -4,37 +4,6 @@ import { coupleNames, isPageEnabled, type PageKey } from "@/config/event";
 export const siteTitleSuffix = coupleNames;
 export const defaultPageDescription = `${siteTitleSuffix} · Wedding details coming soon.`;
 
-export type HomeEventPreview = {
-	title: string;
-	dateLabel: string;
-	location: string;
-	href: string;
-};
-
-export const homePageContent = {
-	subheading:
-		"We are so grateful to celebrate with you. Here are the key details for our wedding celebrations in Owerri, Imo State, Nigeria.",
-	primaryCta: {
-		label: "RSVP",
-		href: "/rsvp",
-	},
-	events: [
-		{
-			title: "Traditional Marriage (Ịgba Nkwụ)",
-			dateLabel: "December 23, 2026 · 1:00 pm",
-			location:
-				"Late Mr. Kenneth Chukwuma Ibekwe's Compound, Umunebo Obokwu, Obinze, Owerri West LGA, Imo State.",
-			href: "/schedule#traditional-marriage",
-		},
-		{
-			title: "Church Wedding & Reception",
-			dateLabel: "December 26, 2026 · 10:00 am",
-			location: "St. James Anglican Church, Uzii, Owerri, Imo State.",
-			href: "/schedule#church-wedding",
-		},
-	] as HomeEventPreview[],
-};
-
 export type NavTopLink = {
 	kind: "link";
 	href: string;

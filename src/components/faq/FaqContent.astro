@@ -1,7 +1,11 @@
 ---
 import ContentCard from "@/components/ContentCard.astro";
 import HeroPageSurface from "@/components/HeroPageSurface.astro";
-import { weddingFaq } from "@/data/faq";
+import { contactWhatsAppHref } from "@/config/event";
+import { weddingFaqFor } from "@/data/faq";
+import { scheduleNow } from "@/data/schedule";
+
+const weddingFaq = weddingFaqFor(scheduleNow(Astro.url));
 ---
 
 <HeroPageSurface
@@ -78,7 +82,7 @@ import { weddingFaq } from "@/data/faq";
 
 		<div class="faq-page__cta">
 			<p class="faq-page__cta-text">Still have a question?</p>
-			<a href="/rsvp" class="faq-page__cta-link">Leave us a note →</a>
+			<a href={contactWhatsAppHref} class="faq-page__cta-link" target="_blank" rel="noopener noreferrer">Message us on WhatsApp →</a>
 		</div>
 	</ContentCard>
 </HeroPageSurface>

@@ -1,0 +1,85 @@
+---
+/**
+ * The chapters of Cynthia's letter to Nonye on /ff, as <template>s for GardenExperience.astro.
+ * Its yes opens WhatsApp; garden.script.ts then thanks her.
+ */
+import { replyHref } from "./content";
+import type { FfInviteContent } from "@/data/ffInvite";
+
+interface Props {
+  content: FfInviteContent;
+}
+
+const { content } = Astro.props;
+const { ask } = content;
+const celebrations = new Set(content.gathering.items.map((item) => item.day)).size;
+const reply = replyHref(ask);
+---
+
+<template data-chapter="welcome">
+  <p class="eyebrow">{content.welcome.eyebrow}</p>
+  <h1><em>Dear</em> {content.guestName}</h1>
+  <hr class="rule" />
+  <p class="when">{content.dateLabel} · {content.city}</p>
+  <div class="count">
+    <div><b data-days>–</b><span>Days to go</span></div>
+    <div><b>{celebrations}</b><span>Celebrations</span></div>
+  </div>
+  <p class="note">{content.welcome.note}</p>
+</template>
+
+<template data-chapter="story">
+  <p class="eyebrow">{content.story.eyebrow}</p>
+  <h2>{content.story.headline}</h2>
+  {content.story.paragraphs.map((p) => <p>{p}</p>)}
+</template>
+
+<template data-chapter="memories">
+  <p class="eyebrow">{content.memories.eyebrow}</p>
+  <h2>{content.memories.headline}</h2>
+  <p>{content.memories.intro}</p>
+  <div class="thumbs">
+    {content.gallery.map((photo, i) => (
+      <button type="button" data-photo={i} aria-label={photo.video ? `Play video: ${photo.caption}` : undefined}>
+        <img src={photo.thumb ?? photo.src} alt={photo.caption} loading="lazy" />
+        {photo.video ? <i class="play" aria-hidden="true" /> : null}
+        <span>{photo.caption}</span>
+      </button>
+    ))}
+  </div>
+</template>
+
+<template data-chapter="days">
+  <p class="eyebrow">{content.gathering.eyebrow}</p>
+  <h2>{content.gathering.headline}</h2>
+  {content.gathering.intro ? <p>{content.gathering.intro}</p> : null}
+  <div class="list">
+    {content.gathering.items.map((item) => (
+      <div class="item">
+        <time>{item.day}<br />{item.time}</time>
+        <div><h3>{item.name}</h3><p>{item.details}</p></div>
+      </div>
+    ))}
+  </div>
+  <a class="linkish" href="/schedule">See the full schedule</a>
+</template>
+
+<template data-chapter="ask">
+  <p class="eyebrow">{ask.eyebrow}</p>
+  <h2>{content.guestName}, {ask.question}</h2>
+  {ask.paragraphs.map((p) => <p>{p}</p>)}
+  {ask.signoff ? <p class="signoff">{ask.signoff}</p> : null}
+  <div data-ask-open>
+    <div class="actions">
+      <a class="primary" href={reply} target="_blank" rel="noopener noreferrer" data-yes>{ask.yesLabel}</a>
+      <button class="secondary" type="button" data-wait>{ask.waitLabel}</button>
+    </div>
+    <p hidden data-wait-msg>{ask.waitMessage}</p>
+    <p class="note">This opens WhatsApp with a reply to {content.from} you can edit before sending.</p>
+  </div>
+  <div class="done" role="status" hidden data-ask-done>
+    <h3>{ask.doneTitle}</h3>
+    <p>{ask.doneMessage}</p>
+    <a class="linkish" href={reply} target="_blank" rel="noopener noreferrer">Open WhatsApp again</a>
+  </div>
+</template>

@@ -232,3 +232,115 @@
 @media (prefers-reduced-motion: reduce) {
   .garden *, .garden *::before, .garden *::after { animation: none !important; transition-duration: 0s !important; transition-delay: 0s !important; }
 }
+
+/* ───────── Light theme: the home page invitation ─────────
+   Wedoo's Garden Experience chrome (warm paper pills edged in tan, brown buttons) in the wedding
+   site's colours: brown ink, burgundy, champagne gold and warm paper (see src/styles/global.css).
+   /ff keeps the darker chrome above. */
+.garden--light {
+  --leaf: #6e523c;
+  --petal: #6d1f2f;
+  --linen: #fffcf7;
+  --ink: #3a2e26;
+  --ink-soft: #5c4a3d;
+  --glass: rgb(255 252 247 / 0.88);
+  --gold: #deba7e;
+  --chip: rgb(255 252 247 / 0.8);
+  --pen: #3a2e26;
+  --line: rgb(201 168 124 / 0.55);
+  background: #e9e7e4;
+  color-scheme: light;
+}
+/* The bottom padding keeps tall panels clear of the time-of-day switch above the footer. */
+.garden--light .stage { padding-block: 8px 48px; }
+.garden--light .loading { background: #e9e7e4; color: var(--ink); }
+/* The home page's envelope stands in for a loader: it shows at once, above the loading cover, and
+   the garden fades in behind it (blurred) when the scene is ready. */
+.garden--light .opening { z-index: 31; }
+.garden--light .chapters { background: var(--chip); border: 1px solid var(--line); }
+.garden--light .chapters > * { color: var(--ink); }
+.garden--light .chapters button:hover { color: var(--ink); background: rgb(201 168 124 / .16); }
+.garden--light .chapters > [aria-current]:not([aria-current="false"]) { background: var(--leaf); color: var(--linen); }
+.garden--light .rsvp-cta { background: var(--leaf); color: var(--linen); }
+.garden--light .panel { border: 1px solid rgb(201 168 124 / .45); box-shadow: 0 30px 80px rgb(36 26 20 / .28); }
+.garden--light .panel.anchored { background: rgb(255 252 247 / .8); border-color: rgb(201 168 124 / .6); }
+.garden--light .panel .eyebrow { color: var(--leaf); }
+.garden--light .item { border-top-color: rgb(201 168 124 / .3); }
+.garden--light .primary { background: var(--leaf); color: var(--linen); }
+.garden--light .primary:hover { background: #5a4231; }
+.garden--light .secondary { border-color: rgb(201 168 124 / .6); background: rgb(255 252 247 / .7); font-weight: 600; }
+.garden--light .done { background: rgb(201 168 124 / .12); }
+.garden--light .thumbs button { background: #e3e0db; }
+.garden--light .spot { color: var(--ink); }
+.garden--light .spot span { background: rgb(255 252 247 / .88); color: var(--ink); border: 1px solid rgb(201 168 124 / .6); }
+.garden--light .spot i { background: var(--gold); animation-name: garden-ping-gold; }
+.garden--light .spot:hover span, .garden--light .spot.hot span, .garden--light .spot:focus-visible span { background: var(--leaf); color: var(--linen); }
+@keyframes garden-ping-gold { 0% { box-shadow: 0 0 0 0 rgb(222 186 126 / .75); } 100% { box-shadow: 0 0 0 12px rgb(222 186 126 / 0); } }
+.garden--light .step { border: 1px solid var(--line); background: var(--chip); color: var(--ink); }
+.garden--light .step:hover { background: var(--linen); }
+.garden--light .dots i { background: rgb(255 252 247 / .75); box-shadow: 0 0 0 1px rgb(201 168 124 / .6); }
+.garden--light .dots i.on { background: var(--leaf); box-shadow: none; }
+.garden--light .toggles { border: 1px solid var(--line); }
+.garden--light .toggles button { color: var(--ink); }
+.garden--light .toggles button[aria-pressed="true"] { background: var(--leaf); color: var(--linen); }
+@media (max-width: 720px) {
+  .garden--light .stage { padding-bottom: 8px; }
+  .garden--light .chapters, .garden--light .step, .garden--light .toggles { background: rgb(255 252 247 / .92); }
+  .garden--light .spot span { background: rgb(255 252 247 / .94); }
+}
+
+/* Travel & dress: each celebration with its venue and colours of the day. */
+.garden .venue { padding-block: 14px; border-top: 1px solid rgb(201 168 124 / .3); }
+.garden .venue:first-child { border-top: 0; padding-top: 4px; }
+.garden .venue h3 { margin: 0; font: 400 19px/1.25 var(--display); color: var(--ink); }
+.garden .panel .venue-when { margin: 4px 0 0; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--leaf); }
+.garden .venue p { font-size: 14px; margin-top: 8px; }
+.garden .panel .swatches-label { margin: 14px 0 0; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--leaf); }
+.garden .swatches { display: flex; flex-wrap: wrap; gap: 10px 12px; margin-top: 10px; }
+.garden .swatch { display: grid; gap: 6px; justify-items: center; width: 56px; font-size: 11px; line-height: 1.2; text-align: center; color: var(--ink-soft); }
+.garden .swatch i { width: 34px; height: 34px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(58 46 38 / .18), 0 0 0 1px rgb(201 168 124 / .5); }
+
+/* RSVP: the same fields as the /rsvp page, and a reply that saves straight away. */
+.garden .rsvp-form { display: grid; gap: 14px; margin-top: 16px; }
+.garden .rsvp-form label, .garden .rsvp-form legend { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.garden .rsvp-form legend { padding: 0; margin-bottom: 6px; }
+.garden .rsvp-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.garden .rsvp-form input[type="text"], .garden .rsvp-form input[type="tel"], .garden .rsvp-form select, .garden .rsvp-form textarea {
+  box-sizing: border-box; width: 100%; border: 1px solid rgb(201 168 124 / .6); background: rgb(255 252 247 / .9); border-radius: 12px; padding: 11px 13px;
+  /* 16px, so iOS doesn't zoom in when a field is tapped. */
+  font-size: 16px; font-weight: 400; color: var(--ink); color-scheme: light; }
+.garden .rsvp-form textarea { resize: vertical; min-height: 64px; }
+.garden .rsvp-form [aria-invalid="true"] { border-color: var(--petal); }
+.garden .rsvp-form .optional { font-weight: 400; color: var(--ink-soft); }
+.garden .field-error { font-size: 12px; font-weight: 500; color: var(--petal); }
+.garden .field-error:empty { display: none; }
+.garden .choice { display: flex; gap: 8px; }
+.garden .choice label { flex: 1; display: block; position: relative; }
+.garden .choice input { position: absolute; opacity: 0; }
+.garden .choice span { display: block; height: 100%; box-sizing: border-box; text-align: center; padding: 10px 8px; border-radius: 12px; border: 1px solid rgb(201 168 124 / .6); font-weight: 600; line-height: 1.3; cursor: pointer; background: rgb(255 252 247 / .6); }
+.garden .choice small { font-weight: 500; opacity: .8; }
+.garden .choice input:checked + span { background: var(--leaf); color: var(--linen); border-color: var(--leaf); }
+.garden .choice input:focus-visible + span { outline: 2px solid var(--petal); outline-offset: 2px; }
+.garden .rsvp-form .check { display: flex; align-items: center; gap: 10px; font-weight: 500; cursor: pointer; }
+.garden .rsvp-form .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--leaf); }
+.garden .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.garden .form-error { margin: 0; padding: 10px 12px; border-radius: 10px; background: rgb(109 31 47 / .08); color: var(--ink); font-size: 14px; }
+.garden .form-error a, .garden .inline-link { color: var(--leaf); font-weight: 600; text-underline-offset: 3px; }
+.garden .reply-buttons { display: flex; gap: 8px; }
+.garden .reply-buttons button { flex: 1; justify-content: center; }
+.garden .primary:disabled { opacity: .6; cursor: progress; }
+.garden .done .linkish + .linkish { margin-left: 16px; }
+
+/* Registry: the account for cash gifts, with a copy button. */
+.garden .account { display: grid; gap: 2px; margin-top: 16px; padding: 16px 18px; border-radius: 16px; border: 1px solid rgb(201 168 124 / .6); background: rgb(255 252 247 / .7); }
+.garden .panel .account p { margin: 0; }
+.garden .panel .account-label { font-size: 11px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: var(--leaf); }
+.garden .panel .account-number { font: 400 28px/1.2 var(--display); color: var(--ink); letter-spacing: .04em; font-variant-numeric: tabular-nums; user-select: all; }
+.garden .panel .account-meta { font-size: 14px; color: var(--ink-soft); }
+.garden .account .linkish { justify-self: start; margin-top: 6px; }
+
+@media (max-width: 720px) {
+  .garden .reply-buttons { flex-direction: column; }
+  .garden .choice { flex-direction: column; }
+}
+

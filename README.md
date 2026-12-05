@@ -1,8 +1,9 @@
 # Wedding website
 
-An Astro site (server output, deployed on Vercel) for a couple's wedding: schedule, travel,
-FAQ, things to do, asoebi, RSVP and a wedding-train sign-up. RSVPs and sign-ups are written to
-a Google Sheet.
+An Astro site (server output, deployed on Vercel) for a couple's wedding: a 3D garden home page
+(the invitation, with the RSVP for invited guests), schedule, travel, FAQ, things to do, asoebi
+and a wedding-train sign-up. The guest list, RSVPs and sign-ups live in a Neon Postgres database
+(through Prisma), managed from `/admin`.
 
 ```sh
 corepack enable pnpm   # once per machine; uses the pnpm version pinned in package.json
@@ -20,7 +21,7 @@ On Vercel, set `ENABLE_EXPERIMENTAL_COREPACK=1` so builds use the same pinned ve
 
 ### 1. Identity and settings: `src/config/event.ts`
 
-Names, dates, location, RSVP deadline, production URL, gift account details, Google Sheet tab names,
+Names, dates, location, RSVP deadline, production URL, gift account details,
 and which pages are switched on. Everything that repeats across the site reads from here.
 Disabled pages return 404 and drop out of the nav (restart `pnpm dev` after toggling one).
 
@@ -28,7 +29,8 @@ Disabled pages return 404 and drop out of the nav (restart `pnpm dev` after togg
 
 | File | Page |
 |---|---|
-| `site-nav.ts` | Home page intro and event previews |
+| `homeInvite.ts` | Home page garden: chapters, photos, wording (with `src/components/garden/HomeChapters.astro`) |
+| `site-nav.ts` | Header nav |
 | `schedule.ts` | Schedule: events, times, venues, map and calendar links |
 | `travel-flights.ts`, `travel-hotels.ts`, `travel-visa.ts` | Travel |
 | `things-to-do.ts` | Things to do |
@@ -39,30 +41,45 @@ Disabled pages return 404 and drop out of the nav (restart `pnpm dev` after togg
 Some copy still lives in the page descriptions in `src/pages/*.astro`. Search for the previous
 couple's names, cities and dates before launch.
 
+#### The home page: invitation and RSVP
+
+Everyone on the guest list has a code, and their personal invitation link is
+`/?n=ada&c=K7Q2M9`: the code `c` says who they are, the first name `n` only personalises the
+link. With it, the home page opens on a sealed envelope addressed to them, and the garden has an
+**RSVP** chapter. Guests can accept or decline, and replying again from the same link changes
+their reply. A plus one is offered only to guests whose **Plus ones** is above 0.
+
+Without a link (or with a code that isn't on the list) the home page goes straight into the
+garden, with the details but no envelope and no RSVP. Nothing else on the site offers an RSVP;
+old `/rsvp` links redirect to the home page. Switching the `rsvp` page off in
+`src/config/event.ts` removes the RSVP chapter and `/api/rsvp`.
+
 #### Personal-link pages: `/asoebi` and `/join`
 
 Both pages open only through a personal link such as `/asoebi?n=ada&c=K7Q2M9`, for guests
-ticked **Asoebi** or **Groomsmen** on the sheet's **Guests** tab (see step 4). The code `c` grants
-access; the first name `n` only personalises the link. The sheet writes each guest's links for
-you. Each page has Traditional and White Wedding tabs and an "I'm interested" form (name, email,
-WhatsApp, Traditional / White / Both). Responses land on the **Asoebi** / **Groomsmen** tabs as
-**Pending**. The pages are not in the nav.
+ticked **Asoebi** or **Groomsmen** on the guest list. Each page has Traditional and White Wedding
+tabs and an "I'm interested" form (name, email, WhatsApp, Traditional / White / Both). Sign-ups
+arrive as **Pending**, one per guest per page. The pages are not in the nav.
 
 #### Admin page: `/admin`
 
-Signed in with `ADMIN_CODE`. Shows the Asoebi and Groomsmen responses with **Confirm** /
-**Decline**, and the guest list from the **RSVPs** tab (totals, events, phone numbers and travel dates). Confirming a response
-(here, or by setting its Status in the sheet) updates the guest on **Guests**: Source gains
-"Asoebi" / "Groomsmen" and Plus One becomes at least 1.
+Signed in with `ADMIN_CODE`. Four tabs:
 
-**Invite** adds someone to **Guests** for asoebi and/or groomsmen (name, category, plus ones) and
-shows their personal links to copy or share on WhatsApp. **RSVP link** builds a `/rsvp?n=…` link
-that greets the guest by name. Both use the address the admin page is open on.
+- **Guests**: everyone on the list, with their reply, and their invitation link (plus asoebi /
+  groomsmen links if ticked) to copy or send on WhatsApp. Search by name or code, filter by
+  reply. **Add guest** gives a new guest a code and shows their links; **Edit** changes details
+  but never the code; **Remove** stops their links working (their RSVP is kept).
+- **RSVPs**: totals (people coming counts plus ones) and every reply, newest change first.
+- **Asoebi**, **Groomsmen**: sign-ups with **Confirm** / **Decline**. Confirming marks the
+  guest: Source gains "Asoebi" / "Groomsmen" and Plus ones becomes at least 1.
+
+**Download CSV** exports the guest list with each reply, for Excel or Google Sheets. Links use
+the address the admin page is open on.
 
 #### Page loaders
 
 Pages choose a full-screen loader through `BaseLayout`'s `loader` prop
-(`src/components/loader/PageLoader.astro`): `welcome` on Home, `seal` on RSVP and the invite
+(`src/components/loader/PageLoader.astro`): `seal` on the asoebi and join
 pages (the card greets the guest by first name), and `curtain` with a page title and photo
 elsewhere. Home and the seal play once per visit; a tap or key press skips them, and visitors who
 reduce motion never see them. Background photos are in `public/assets/loaders/`.
@@ -76,51 +93,39 @@ reduce motion never see them. Background photos are in `public/assets/loaders/`.
 
 Files in `public/` are served directly and are **not** behind the password gate.
 
-### 4. Backend: Google Sheets via Apps Script
+### 4. Database: Neon Postgres via Prisma
 
-The site never talks to Google directly. It calls an Apps Script web app attached to the
-couple's workbook (`apps-script/Code.gs`), which reads and writes the tabs.
+The schema is `prisma/schema.prisma`: **Guest** (code, name, category, plus ones, asoebi /
+groomsmen ticks), **Rsvp** (one per guest) and **Signup** (asoebi / groomsmen). The site connects
+through `src/lib/db.ts`. Use a new database per couple: never reuse the previous couple's, it
+holds their guests' personal data.
 
-**Set up the workbook** (a new one per couple — never reuse the previous couple's, it holds
-their guests' personal data): create an empty Google Sheet. The script's setup (below) creates
-and formats every tab:
+**Set it up on Vercel:**
 
-| Tab | Columns | Who fills it |
-|---|---|---|
-| **Guests** (the guest list) | Code, Name, Category, Source, Plus One, Asoebi ☐, Groomsmen ☐, Asoebi Link, Groomsmen Link | The couple adds rows (Name, Category, Plus One, ticks). The script fills Code and the links. |
-| **Asoebi**, **Groomsmen** | Submitted At, Code, Name, Email, WhatsApp, Events, Status | The website. The couple changes Status (Pending → Confirmed / Declined). |
-| **RSVPs** | RSVP answers | The website. |
+1. Vercel → the project → **Storage** → **Create Database** → **Neon** (Serverless Postgres),
+   and connect it to the project for all environments. This sets `DATABASE_URL` (pooled) and
+   `DATABASE_URL_UNPOOLED` (direct).
+2. Redeploy. The build runs `prisma migrate deploy`, which creates or updates the tables, then
+   `astro build`.
+3. Locally: `vercel link`, then `vercel env pull .env.local` to get the same variables.
 
-Category is a dropdown: Friends of groom, Friends of bride, Family of groom, Family of bride,
-Work colleagues, Others. Guests added directly have Source "Direct" (blank).
+**Changing the schema:** edit `prisma/schema.prisma`, run `pnpm db:migrate` (needs
+`.env.local`) to write a migration in `prisma/migrations/`, and commit it with the change.
+`pnpm install` and the build run `prisma generate`; the client is written to `src/generated/`
+(not committed).
 
-**Deploy the script:**
+**Moving over from the Google Sheet** (Cynthia & Kelechi's site used one before): with
+`APPS_SCRIPT_URL`, `APPS_SCRIPT_SECRET` and the Neon variables in `.env.local`, run
+`pnpm db:import-sheets --dry-run` to see what it found, then `pnpm db:import-sheets`. It copies the
+Guests, RSVPs, Asoebi and Groomsmen tabs; guests keep their codes, so links already sent keep
+working. Running it again skips anything already copied. RSVPs sent before personal links are
+matched to a guest only when exactly one guest has the same name; the rest show on the RSVPs tab
+without a guest.
 
-1. In the workbook: Extensions → Apps Script. Replace the editor's contents with
-   `apps-script/Code.gs`, set `SITE_URL` at the top to the site's address, and save.
-2. Project Settings (gear icon) → Script properties → add `SITE_SECRET` with a long random value
-   (`openssl rand -base64 32`).
-3. Reload the sheet. A **Wedding site** menu appears: run **Set up tabs & protections** and
-   authorise when asked. It creates the tabs, dropdowns and checkboxes, locks the columns the
-   website fills (only the sheet owner can edit them; Status stays editable), and installs the
-   trigger that fills codes/links and updates Guests when a response is confirmed. It's safe to
-   run again. **Generate missing codes & links** refreshes every row.
-4. Deploy → New deployment → type **Web app**. Execute as **Me**, Who has access **Anyone**.
-   Authorise when asked. Copy the web app URL (ends in `/exec`).
-5. Set `APPS_SCRIPT_URL` (that URL) and `APPS_SCRIPT_SECRET` (the same `SITE_SECRET`) in `.env`
-   and in Vercel.
-
-"Anyone" only means the URL is callable without a Google login; every request must carry the
-secret, and the script can only append rows, read the Guests / Asoebi / Groomsmen tabs, and
-change a response's Status.
-
-**After editing `Code.gs`:** Deploy → Manage deployments → edit (pencil) → Version: **New
-version** → Deploy. This keeps the same URL; a brand-new deployment gets a new one.
-
-**If the sheet can't be reached**, the site keeps using the last guest list it read (cached for
-a minute). If it has never read one (e.g. just after a deploy during an outage), personal links
-are trusted and show the first name from the link. Forms can't save until the sheet is
-back and show a "try again" message. Errors are logged in Vercel as `[appsScript]` / `[guests]`.
+**If the database can't be reached**, invitation links show the public garden, forms say "try
+again", and `/admin` says it couldn't read the lists. Errors are logged in Vercel as `[guests]`,
+`[rsvp]`, `[signup]` and `[admin]`. Without `DATABASE_URL` at all (local development), personal
+links are trusted and show the name from the link, but nothing can be saved.
 
 ### 5. Environment variables (Vercel → Project → Settings → Environment Variables)
 
@@ -129,8 +134,8 @@ See `.env.example`.
 | Variable | Purpose |
 |---|---|
 | `SITE_GATE_PASSWORD` | Password for the whole site, used only when `passwordGate` is `true` in `src/config/event.ts`. Checked server-side only. |
-| `APPS_SCRIPT_URL` | The Apps Script web app URL (ends in `/exec`) |
-| `APPS_SCRIPT_SECRET` | Must match the script's `SITE_SECRET` property |
+| `DATABASE_URL` | Neon pooled connection, set by the Neon integration. |
+| `DATABASE_URL_UNPOOLED` | Neon direct connection, for migrations. Set by the integration. |
 | `ADMIN_CODE` | Code for `/admin`. Empty = admin page off. Long, and different from the site password. |
 | `TELEGRAM_BOT_TOKEN` | Bot token from @BotFather, for alerts. Empty = alerts off. |
 | `TELEGRAM_CHAT_ID` | The chat the alerts go to (a group ID starts with `-`). |
@@ -139,7 +144,7 @@ Do not prefix secrets with `PUBLIC_`; Astro ships those to the browser.
 
 ### 6. Telegram alerts (optional)
 
-Every saved RSVP, asoebi and groomsmen sign-up sends a message to a Telegram chat
+Every RSVP (new or changed, yes or no), asoebi and groomsmen sign-up sends a message to a Telegram chat
 (`src/util/notify.ts`). If Telegram can't be reached, the submission still succeeds.
 
 1. In Telegram, message **@BotFather**, send `/newbot` and follow the prompts. Copy the token.
@@ -151,7 +156,7 @@ Every saved RSVP, asoebi and groomsmen sign-up sends a message to a Telegram cha
 ## How the password gate works
 
 The gate is off while `passwordGate` is `false` in `src/config/event.ts` (the default for
-Cynthia & Kelechi): the site is open, `/asoebi` and `/join` still need a valid invite code, and
+Cynthia & Kelechi): the site is open, the RSVP, `/asoebi` and `/join` still need a valid invite code, and
 `/admin` its `ADMIN_CODE`. Set it to `true` (and set `SITE_GATE_PASSWORD`) to turn it back on.
 
 `src/middleware.ts` redirects every page request without a valid `site_gate` cookie to
@@ -178,13 +183,14 @@ Open issues to keep in mind (or fix) before handing the site to a couple.
   and revoking access means changing it, which signs everyone out.
 - **Prerendered pages skip the gate.** Middleware only runs for server-rendered pages; adding
   `export const prerender = true` to a page makes it public.
-- **Apps Script limits.** Google caps how many script runs happen at once (about 30 per
-  account), so a large burst of simultaneous submissions could see some "try again" errors.
-- **Form spam.** The RSVP and wedding-train forms only have a honeypot field: no captcha or
-  rate limit. With the gate on, only visitors who know the password can submit.
-- **New sheet-writing code must escape cells.** Values that start with `=`, `+`, `-` or `@`
-  become formulas in Google Sheets. Pass every user-supplied cell through
-  `sanitizeSheetCell` (`src/util/sheetCell.ts`), as `rsvpSheet.ts` and `interestSheet.ts` do.
+- **Codes are the only key.** Anyone with a guest's link can see and change their RSVP. Codes are
+  six random characters (nearly 900 million combinations), so they can't practically be guessed,
+  but a forwarded link works for whoever has it.
+- **Form spam.** The forms only have a honeypot field: no captcha or rate limit. The RSVP and
+  sign-up forms need a valid guest code.
+- **Spreadsheet exports must escape cells.** Values that start with `=`, `+`, `-` or `@`
+  become formulas in Excel / Google Sheets. Pass every user-supplied cell through
+  `sanitizeSheetCell` (`src/util/sheetCell.ts`), as the CSV export does.
 
 **Development**
 

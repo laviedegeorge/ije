@@ -1,10 +1,14 @@
 ---
 import Analytics from "@vercel/analytics/astro";
 import GardenExperience from "@/components/garden/GardenExperience.astro";
+import FfChapters from "@/components/garden/FfChapters.astro";
 import { coupleNames } from "@/config/event";
-import { ffInviteContent } from "@/data/ffInvite";
+import { ffInviteContentFor } from "@/data/ffInvite";
+import { scheduleNow } from "@/data/schedule";
 import { invitePreviewImage } from "@/data/shareInvite";
 import { siteTitleSuffix } from "@/data/site-nav";
+
+const ffInviteContent = ffInviteContentFor(scheduleNow(Astro.url));
 
 // Nonye's personal invitation. A full-screen 3D page, so it skips the site header and footer.
 const title = `For my FF · ${siteTitleSuffix}`;
@@ -57,6 +61,8 @@ const ogImage = new URL(invitePreviewImage.src, Astro.url.origin).href;
     </style>
   </head>
   <body>
-    <GardenExperience content={ffInviteContent} />
+    <GardenExperience content={ffInviteContent}>
+      <FfChapters content={ffInviteContent} />
+    </GardenExperience>
   </body>
 </html>

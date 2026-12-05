@@ -2,10 +2,10 @@
 
 interface ImportMetaEnv {
 	readonly SITE_GATE_PASSWORD?: string;
-	/** Apps Script web app URL (…/exec) and the SITE_SECRET set in its script properties */
-	readonly APPS_SCRIPT_URL?: string;
-	readonly APPS_SCRIPT_SECRET?: string;
-	/** Code for the /admin page (confirm asoebi / groomsmen, guest list) */
+	/** Neon Postgres, pooled (the site) and direct (migrations). Set by Vercel's Neon integration. */
+	readonly DATABASE_URL?: string;
+	readonly DATABASE_URL_UNPOOLED?: string;
+	/** Code for the /admin page (guest list, RSVPs, asoebi / groomsmen) */
 	readonly ADMIN_CODE?: string;
 }
 

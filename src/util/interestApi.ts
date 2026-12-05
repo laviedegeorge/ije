@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { event } from "@/config/event";
-import { isSheetsConfigured } from "@/util/googleSheetsApi";
-import { resolveInvitee, type InviteListKind } from "@/util/inviteList";
+import { isDbConfigured } from "@/lib/db";
+import { resolveInvitee, type InterestListKind } from "@/util/inviteList";
 import {
 	INTEREST_FIELD,
 	INTEREST_HONEYPOT_FIELD,
@@ -9,7 +9,7 @@ import {
 	validateInterestForm,
 } from "@/util/interestForm";
 import { normalizePhoneField } from "@/util/phoneNumber";
-import { findResponseByCode, forwardInterestToGoogleSheet } from "@/util/interestSheet";
+import { findSignup, saveSignup, signupListFor } from "@/util/signups";
 import { interestMessage, sendTelegram } from "@/util/notify";
 
 const json = (body: unknown, status = 200): Response =>
@@ -23,9 +23,10 @@ const json = (body: unknown, status = 200): Response =>
  * of their personal link) is ticked for this page can submit.
  */
 export const createInterestHandler =
-	(opts: { list: InviteListKind; sheetName: string }): APIRoute =>
+	(opts: { list: InterestListKind }): APIRoute =>
 	async ({ request }) => {
-		if (!isSheetsConfigured()) {
+		const list = signupListFor(opts.list);
+		if (!isDbConfigured()) {
 			return json({ ok: false, kind: "not_configured" }, 503);
 		}
 
@@ -62,7 +63,7 @@ export const createInterestHandler =
 		}
 
 		// One registration per personal link; changes go through the couple.
-		if (await findResponseByCode(opts.sheetName, invitee.code)) {
+		if (await findSignup(list, invitee.code).catch(() => null)) {
 			return json(
 				{
 					ok: false,
@@ -73,8 +74,14 @@ export const createInterestHandler =
 			);
 		}
 
-		const forwarded = await forwardInterestToGoogleSheet(opts.sheetName, invitee.code, validation.values);
-		if (!forwarded.ok) {
+		try {
+			await saveSignup(list, invitee, validation.values);
+		} catch (err) {
+			// Two taps at once: the second hits the one-per-link rule in the database.
+			if ((err as { code?: string }).code === "P2002") {
+				return json({ ok: false, kind: "duplicate", message: "You've already registered your interest." }, 409);
+			}
+			console.error("[signup] save failed:", err);
 			return json(
 				{
 					ok: false,

@@ -9,7 +9,7 @@
  */
 import type { GardenContent, GardenPhoto } from "@/components/garden/content";
 import { event } from "@/config/event";
-import { schedulePageData } from "@/data/schedule";
+import { scheduleFor } from "@/data/schedule";
 
 const media = (name: string) => `/assets/ff/${name}`;
 const photo = (n: number, caption: string, focusX?: number): GardenPhoto => ({
@@ -35,15 +35,72 @@ const memories = {
 	video6: video(6, "Not by blood. By years."),
 };
 
-const [traditionalDay, churchDay] = schedulePageData.days;
-const traditional = traditionalDay.events[0];
-const church = churchDay.events[0];
+/** An event's place: the venue on the day itself, otherwise when it'll be shared (see scheduleFor). */
+const place = (e: { venue?: string; location?: string; addressNote?: string }) =>
+	e.venue ? `${e.venue}, ${e.location}.` : `In Owerri. ${e.addressNote ?? ""}`.trim();
 
-export const ffInviteContent: GardenContent = {
+/** The celebrations as /ff shows them at `now`. */
+const gatheringItems = (now: Date): FfInviteContent["gathering"]["items"] => {
+	const [traditionalDay, churchDay] = scheduleFor(now).days;
+	const traditional = traditionalDay.events[0];
+	const [church, reception] = churchDay.events;
+	return [
+		{
+			day: "Wed, Dec 23",
+			time: traditional.timeLabel ?? "",
+			boardWhen: "Wednesday 23 · 1 pm",
+			name: traditional.title,
+			boardName: "Traditional",
+			details: place(traditional),
+		},
+		{
+			day: "Sat, Dec 26",
+			time: church.timeLabel ?? "",
+			boardWhen: "Saturday 26 · 10 am",
+			name: church.title,
+			boardName: "Church wedding",
+			details: place(church),
+		},
+		{
+			day: "Sat, Dec 26",
+			time: "After church",
+			boardWhen: "Saturday 26 · after church",
+			name: "Reception",
+			boardName: "Reception",
+			details: reception.venue ? `${church.notes} ${place(reception)}` : (church.notes ?? ""),
+		},
+	];
+};
+
+/** /ff's own wording for its Welcome and Memories chapters (see FfChapters.astro). */
+export type FfInviteContent = GardenContent & {
+	ask: NonNullable<GardenContent["ask"]>;
+	welcome: { eyebrow: string; note: string };
+	memories: { eyebrow: string; headline: string; intro: string };
+};
+
+const ffInviteBase: FfInviteContent = {
 	names: [event.partnerOne.firstName, event.partnerTwo.firstName],
 	from: event.partnerOne.firstName,
 	guestName: "Nonye",
 	sealInitials: "FF",
+	sealed: true,
+	envelopeKicker: "For my FF",
+	chapters: [
+		{ id: "welcome", label: "Welcome" },
+		{ id: "story", label: "Our story" },
+		{ id: "memories", label: "Memories" },
+		{ id: "days", label: "The days" },
+		{ id: "ask", label: "The question" },
+	],
+	cta: { label: "Answer", chapter: "ask" },
+	theme: "dark",
+	fonts: { display: '"Bodoni Moda"', body: '"Figtree"' },
+	card: {
+		top: `From ${event.partnerOne.firstName}, to her FF`,
+		foot: "Family · Friends · Forever",
+	},
+	boardTitle: "The days",
 	eventDate: event.countdownTarget,
 	dateLabel: event.dateLabel,
 	city: "Owerri",
@@ -68,32 +125,7 @@ export const ffInviteContent: GardenContent = {
 		headline: "Our next chapter",
 		intro:
 			"On December 26, I marry Kelechi. As I count down, I keep thinking of the people who knew me before this moment and loved me through every version of myself. You are one of those people.",
-		items: [
-			{
-				day: "Wed, Dec 23",
-				time: traditional.timeLabel ?? "",
-				boardWhen: "Wednesday 23 · 1 pm",
-				name: traditional.title,
-				boardName: "Traditional",
-				details: `${traditional.venue}, ${traditional.location}.`,
-			},
-			{
-				day: "Sat, Dec 26",
-				time: church.timeLabel ?? "",
-				boardWhen: "Saturday 26 · 10 am",
-				name: church.title,
-				boardName: "Church wedding",
-				details: `${church.venue}, ${church.location}.`,
-			},
-			{
-				day: "Sat, Dec 26",
-				time: "After church",
-				boardWhen: "Saturday 26 · after church",
-				name: "Reception",
-				boardName: "Reception",
-				details: church.notes ?? "",
-			},
-		],
+		items: [],
 	},
 	memories: {
 		eyebrow: "Memories",
@@ -105,7 +137,11 @@ export const ffInviteContent: GardenContent = {
 	wall: [memories.video1, memories.photo1, memories.video4],
 	gallery: Object.values(memories),
 	// Trimmed of the 20s of silence at its end, so the loop runs straight back to the start.
-	song: { title: "Beautiful Things", artist: "Benson Boone", src: media("beautiful-things.m4a") },
+	song: {
+		title: "Beautiful Things",
+		artist: "Benson Boone",
+		src: media("beautiful-things.m4a"),
+	},
 	ask: {
 		eyebrow: `${event.partnerOne.firstName} & ${event.partnerTwo.firstName} · ${event.countdownLabel}`,
 		question: "will you be my chief bridesmaid?",
@@ -126,3 +162,9 @@ export const ffInviteContent: GardenContent = {
 		doneMessage: "WhatsApp should have opened with your reply to Cynthia. Edit it if you like, then send.",
 	},
 };
+
+/** /ff at `now`: the venues only show on their own day. */
+export const ffInviteContentFor = (now: Date): FfInviteContent => ({
+	...ffInviteBase,
+	gathering: { ...ffInviteBase.gathering!, items: gatheringItems(now) },
+});

@@ -1,36 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { event } from "@/config/event";
-import {
-	isValidInviteCode,
-	normalizeCode,
-	parseGuestRows,
-	resetGuestCache,
-	resolveInvitee,
-} from "@/util/inviteList";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/db", async () => (await import("@/test/fakeDb")).fakeDbModule);
+
+import { fakeDb, seedGuest } from "@/test/fakeDb";
+import { addGuest, deleteGuest, isValidInviteCode, normalizeCode, resolveInvitee } from "@/util/inviteList";
 import {
 	INTEREST_FIELD,
 	INTEREST_HONEYPOT_FIELD,
 	parseInterestFormData,
 	validateInterestForm,
 } from "@/util/interestForm";
-import { interestToSheetRow, parseResponseRows, RESPONSE_HEADERS } from "@/util/interestSheet";
+import { listSignups, setSignupStatus } from "@/util/signups";
+import { newGuestCode } from "@/util/guestCode";
 import { POST as postAsoebi } from "@/pages/api/asoebi";
 import { POST as postJoin } from "@/pages/api/join";
-
-vi.mock("@/util/googleSheetsApi", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/util/googleSheetsApi")>()),
-	appendRowsToSheet: vi.fn().mockResolvedValue({ ok: true }),
-	readSheetValues: vi.fn(),
-}));
-
-import { appendRowsToSheet, readSheetValues } from "@/util/googleSheetsApi";
-
-const GUESTS: string[][] = [
-	["Code", "Name", "Category", "Source", "Plus One", "Asoebi", "Groomsmen", "Asoebi Link", "Groomsmen Link"],
-	["ADA111", "Ada Obi", "Friends of bride", "", "0", "TRUE", "TRUE", "", ""],
-	["CHI222", "Chidi Okafor", "Family of groom", "", "", "TRUE", "FALSE", "", ""],
-	["NGO333", "Ngozi Eze", "Work colleagues", "Groomsmen", "1", "FALSE", "TRUE", "", ""],
-];
 
 const form = (overrides: Record<string, string> = {}): FormData => {
 	const f = new FormData();
@@ -51,81 +34,56 @@ const call = (handler: typeof postJoin, body: FormData) =>
 		request: new Request("https://site.test/api", { method: "POST", body }),
 	} as Parameters<typeof postJoin>[0]) as Promise<Response>;
 
-beforeEach(() => {
-	resetGuestCache();
-	vi.mocked(readSheetValues).mockReset().mockResolvedValue({ ok: true, values: GUESTS });
-	vi.mocked(appendRowsToSheet).mockClear();
-	vi.spyOn(console, "warn").mockImplementation(() => {});
+beforeEach(async () => {
+	fakeDb.reset();
+	await seedGuest({ code: "ADA111", name: "Ada Obi", category: "Friends of bride", asoebi: true, groomsmen: true });
+	await seedGuest({ code: "CHI222", name: "Chidi Okafor", category: "Family of groom", asoebi: true });
+	await seedGuest({ code: "NGO333", name: "Ngozi Eze", category: "Work colleagues", source: "Groomsmen", plusOne: 1, groomsmen: true });
+	await seedGuest({ code: "EMEKA4", name: "Emeka Nwosu" });
+	vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
-afterEach(() => {
-	vi.unstubAllEnvs();
-});
-
-describe("parseGuestRows", () => {
-	it("reads guests by header, in any column order", () => {
-		const rows = parseGuestRows([
-			["groomsmen", "Name", "PLUS ONE", "code", "Asoebi", "Category"],
-			["✓", "Ada Obi", "2", "k7q2m9", "", "Friends of bride"],
-			["", "  ", "", "", "", ""],
-		]);
-		expect(rows).toEqual([
-			{
-				code: "K7Q2M9",
-				name: "Ada Obi",
-				category: "Friends of bride",
-				source: "",
-				plusOne: 2,
-				asoebi: false,
-				groomsmen: true,
-			},
-		]);
+describe("guest codes", () => {
+	it("are six characters with no look-alikes", () => {
+		for (let i = 0; i < 200; i++) expect(newGuestCode()).toMatch(/^[A-HJKMNP-Z2-9]{6}$/);
 	});
 
-	it("returns nothing without a Name column", () => {
-		expect(parseGuestRows([["Guest", "Asoebi"], ["Ada", "TRUE"]])).toEqual([]);
+	it("are read case-insensitively from links", () => {
+		expect(normalizeCode(" ada-111 ")).toBe("ADA111");
 	});
 });
 
 describe("resolveInvitee", () => {
 	it("finds guests by code, case-insensitively", async () => {
-		expect(normalizeCode(" ada-111 ")).toBe("ADA111");
-		expect(await resolveInvitee("asoebi", "chi222")).toEqual({ code: "CHI222", name: "Chidi Okafor" });
+		expect(await resolveInvitee("asoebi", "chi222")).toMatchObject({ code: "CHI222", name: "Chidi Okafor", plusOne: 0 });
 	});
 
 	it("only admits guests ticked for that page", async () => {
 		expect(await resolveInvitee("join", "CHI222")).toBeNull();
 		expect(await resolveInvitee("asoebi", "NGO333")).toBeNull();
-		expect(await resolveInvitee("join", "NGO333")).toEqual({ code: "NGO333", name: "Ngozi Eze" });
+		expect(await resolveInvitee("join", "NGO333")).toMatchObject({ code: "NGO333", name: "Ngozi Eze", plusOne: 1 });
 	});
 
 	it("ignores the name in the link and returns null for unknown codes", async () => {
-		expect(await resolveInvitee("asoebi", "ADA111", "someone-else")).toEqual({ code: "ADA111", name: "Ada Obi" });
+		expect(await resolveInvitee("asoebi", "ADA111", "someone-else")).toMatchObject({ name: "Ada Obi" });
 		expect(await resolveInvitee("asoebi", "NOPE00", "ada")).toBeNull();
 		expect(await resolveInvitee("asoebi", "", "ada")).toBeNull();
 	});
 
-	it("reads the sheet at most once a minute", async () => {
-		await resolveInvitee("asoebi", "ADA111");
-		await resolveInvitee("join", "ADA111");
-		expect(readSheetValues).toHaveBeenCalledTimes(1);
-		expect(readSheetValues).toHaveBeenCalledWith(event.sheets.guests);
+	it("lets anyone on the list open the home page invitation", async () => {
+		expect(await resolveInvitee("guest", "emeka4", "emeka")).toMatchObject({ code: "EMEKA4", name: "Emeka Nwosu" });
+		expect(await resolveInvitee("guest", "NOPE00", "ada")).toBeNull();
 	});
 
-	it("keeps using the last list when the sheet becomes unreachable", async () => {
-		const now = vi.spyOn(Date, "now");
-		now.mockReturnValue(0);
-		await resolveInvitee("asoebi", "ADA111");
-		vi.mocked(readSheetValues).mockResolvedValue({ ok: false, reason: "upstream" });
-		now.mockReturnValue(120_000);
-		expect(await resolveInvitee("asoebi", "ADA111")).toEqual({ code: "ADA111", name: "Ada Obi" });
-		expect(await resolveInvitee("asoebi", "NOPE00")).toBeNull();
-		now.mockRestore();
+	it("trusts the link when there's no database (local development)", async () => {
+		fakeDb.configured = false;
+		expect(await resolveInvitee("asoebi", "ada111", "ada")).toEqual({ id: null, code: "ADA111", name: "Ada", plusOne: null });
 	});
 
-	it("trusts the link when the sheet has never been readable", async () => {
-		vi.mocked(readSheetValues).mockResolvedValue({ ok: false, reason: "upstream" });
-		expect(await resolveInvitee("asoebi", "ada111", "ada")).toEqual({ code: "ADA111", name: "Ada" });
+	it("stops admitting a guest once they're removed", async () => {
+		const ada = await resolveInvitee("guest", "ADA111");
+		await deleteGuest(ada!.id!);
+		expect(await resolveInvitee("guest", "ADA111")).toBeNull();
 	});
 });
 
@@ -135,25 +93,28 @@ describe("isValidInviteCode (password gate bypass)", () => {
 		expect(await isValidInviteCode("join", "NGO333")).toBe(true);
 	});
 
+	it("accepts any guest's code for the home page invitation", async () => {
+		expect(await isValidInviteCode("guest", "emeka4")).toBe(true);
+		expect(await isValidInviteCode("guest", "NOPE00")).toBe(false);
+	});
+
 	it("rejects codes for the other page, unknown codes and missing codes", async () => {
 		expect(await isValidInviteCode("join", "CHI222")).toBe(false);
 		expect(await isValidInviteCode("asoebi", "NOPE00")).toBe(false);
 		expect(await isValidInviteCode("asoebi", null)).toBe(false);
 	});
 
-	it("never trusts a code when the sheet has never been readable", async () => {
-		vi.mocked(readSheetValues).mockResolvedValue({ ok: false, reason: "upstream" });
+	it("never trusts a code it can't check", async () => {
+		fakeDb.configured = false;
 		expect(await isValidInviteCode("asoebi", "ADA111")).toBe(false);
 	});
+});
 
-	it("uses the cached list during an outage", async () => {
-		const now = vi.spyOn(Date, "now");
-		now.mockReturnValue(0);
-		await isValidInviteCode("asoebi", "ADA111");
-		vi.mocked(readSheetValues).mockResolvedValue({ ok: false, reason: "upstream" });
-		now.mockReturnValue(120_000);
-		expect(await isValidInviteCode("asoebi", "ADA111")).toBe(true);
-		now.mockRestore();
+describe("addGuest", () => {
+	it("gives each guest a fresh code", async () => {
+		const guest = await addGuest({ name: "Uche Obi", category: "Others", plusOne: 0, asoebi: false, groomsmen: false });
+		expect(guest.code).toMatch(/^[A-Z2-9]{6}$/);
+		expect(await resolveInvitee("guest", guest.code)).toMatchObject({ name: "Uche Obi" });
 	});
 });
 
@@ -188,103 +149,58 @@ describe("validateInterestForm", () => {
 	});
 });
 
-describe("response rows", () => {
-	it("writes the code, keeps phone numbers, neutralizes formulas and starts as Pending", () => {
-		const row = interestToSheetRow(
-			"ADA111",
-			{ full_name: "=IMPORTXML(1)", email: "a@b.co", whatsapp: "+2348031234567", events: "white" },
-			{ submittedAt: "2026-10-01T00:00:00.000Z" },
-		);
-		expect(row).toEqual([
-			"2026-10-01T00:00:00.000Z",
-			"ADA111",
-			"'=IMPORTXML(1)",
-			"a@b.co",
-			"+2348031234567",
-			"White Wedding",
-			"Pending",
-		]);
-	});
-
-	it("parses a response tab newest first, skipping blank rows", () => {
-		const rows = parseResponseRows([
-			[...RESPONSE_HEADERS],
-			["2026-10-01T00:00:00.000Z", "ADA111", "Ada Obi", "a@b.co", "0803", "Both", "Confirmed"],
-			["", "", "", "", "", "", ""],
-			["2026-10-02T00:00:00.000Z", "CHI222", "Chidi Okafor", "c@d.co", "0805", "Traditional Marriage", ""],
-		]);
-		expect(rows.map((r) => [r.code, r.status])).toEqual([
-			["CHI222", "Pending"],
-			["ADA111", "Confirmed"],
-		]);
-	});
-});
-
 describe("interest API", () => {
-	beforeEach(() => {
-		vi.stubEnv("APPS_SCRIPT_URL", "https://script.google.com/macros/s/fake/exec");
-		vi.stubEnv("APPS_SCRIPT_SECRET", "fake-secret");
-	});
-
-	it("returns 503 when the Apps Script is not configured", async () => {
-		vi.stubEnv("APPS_SCRIPT_SECRET", "");
+	it("returns 503 when there's no database", async () => {
+		fakeDb.configured = false;
 		const res = await call(postJoin, form());
 		expect(res.status).toBe(503);
 	});
 
-	it("saves a join submission to the Groomsmen tab with the guest's code", async () => {
+	it("saves a join sign-up on the groomsmen list with the guest's code", async () => {
 		const res = await call(postJoin, form({ c: "ada111" }));
 		expect(res.status).toBe(200);
-		expect(appendRowsToSheet).toHaveBeenCalledWith(
-			event.sheets.groomsmen,
-			[expect.arrayContaining(["ADA111", "Ada Obi", "ada@example.com", "+2348031234567", "Both", "Pending"])],
-			{ headers: [...RESPONSE_HEADERS] },
-		);
+		expect(await listSignups("groomsmen")).toEqual([
+			expect.objectContaining({
+				code: "ADA111",
+				name: "Ada Obi",
+				email: "ada@example.com",
+				whatsapp: "+2348031234567",
+				events: "Both",
+				status: "Pending",
+			}),
+		]);
+		expect(await listSignups("asoebi")).toEqual([]);
 	});
 
-	it("saves an asoebi submission to the Asoebi tab", async () => {
+	it("saves an asoebi sign-up on the asoebi list", async () => {
 		const res = await call(postAsoebi, form({ c: "CHI222", [INTEREST_FIELD.fullName]: "Chidi Okafor" }));
 		expect(res.status).toBe(200);
-		expect(appendRowsToSheet).toHaveBeenCalledWith(event.sheets.asoebi, expect.any(Array), expect.any(Object));
+		expect(await listSignups("asoebi")).toEqual([expect.objectContaining({ code: "CHI222", events: "Both" })]);
 	});
 
 	it("refuses a second registration from the same link without saving", async () => {
-		const groomsmenTab = [
-			[...RESPONSE_HEADERS],
-			["2026-09-29T10:00:00.000Z", "ADA111", "Ada Obi", "", "+2348031234567", "Both", "Confirmed"],
-		];
-		vi.mocked(readSheetValues).mockImplementation(async (sheet) =>
-			sheet === event.sheets.groomsmen ? { ok: true, values: groomsmenTab } : { ok: true, values: GUESTS },
-		);
+		expect((await call(postJoin, form({ c: "ADA111" }))).status).toBe(200);
 		const res = await call(postJoin, form({ c: "ADA111" }));
 		expect(res.status).toBe(409);
 		expect(await res.json()).toMatchObject({ ok: false, kind: "duplicate" });
-		expect(appendRowsToSheet).not.toHaveBeenCalled();
+		expect(await listSignups("groomsmen")).toHaveLength(1);
 
 		// The same guest can still register for the other list.
 		expect((await call(postAsoebi, form({ c: "ADA111" }))).status).toBe(200);
-	});
-
-	it("still saves when the responses tab can't be read", async () => {
-		vi.mocked(readSheetValues).mockImplementation(async (sheet) =>
-			sheet === event.sheets.guests ? { ok: true, values: GUESTS } : { ok: false, reason: "upstream" },
-		);
-		expect((await call(postJoin, form({ c: "ADA111" }))).status).toBe(200);
-		expect(appendRowsToSheet).toHaveBeenCalledTimes(1);
 	});
 
 	it("rejects codes that aren't ticked for the page", async () => {
 		// Chidi is ticked for Asoebi but not Groomsmen.
 		const res = await call(postJoin, form({ c: "CHI222" }));
 		expect(res.status).toBe(403);
-		expect(appendRowsToSheet).not.toHaveBeenCalled();
+		expect(await listSignups("groomsmen")).toEqual([]);
 	});
 
 	it("rejects a WhatsApp number that isn't a real number", async () => {
 		const res = await call(postJoin, form({ [INTEREST_FIELD.whatsapp]: "0803" }));
 		expect(res.status).toBe(400);
 		expect((await res.json()).fieldErrors).toHaveProperty(INTEREST_FIELD.whatsapp);
-		expect(appendRowsToSheet).not.toHaveBeenCalled();
+		expect(await listSignups("groomsmen")).toEqual([]);
 	});
 
 	it("requires a WhatsApp number but not an email", async () => {
@@ -299,6 +215,33 @@ describe("interest API", () => {
 	it("drops honeypot submissions without saving", async () => {
 		const res = await call(postJoin, form({ [INTEREST_HONEYPOT_FIELD]: "Acme" }));
 		expect(res.status).toBe(200);
-		expect(appendRowsToSheet).not.toHaveBeenCalled();
+		expect(await listSignups("groomsmen")).toEqual([]);
+	});
+});
+
+describe("setSignupStatus", () => {
+	it("marks a confirmed guest on the list, keeping other sources", async () => {
+		await call(postJoin, form({ c: "ADA111" }));
+		await call(postAsoebi, form({ c: "ADA111" }));
+		const [groomsmen] = await listSignups("groomsmen");
+		const [asoebi] = await listSignups("asoebi");
+
+		expect(await setSignupStatus(groomsmen.id, "Confirmed")).toBe(true);
+		expect(await setSignupStatus(asoebi.id, "Confirmed")).toBe(true);
+		const ada = fakeDb.guest.rows.find((g) => g.code === "ADA111")!;
+		expect(ada.source).toBe("Groomsmen, Asoebi");
+		expect(ada.plusOne).toBe(1);
+		expect((await listSignups("groomsmen"))[0].status).toBe("Confirmed");
+	});
+
+	it("only changes the status when declining", async () => {
+		await call(postJoin, form({ c: "ADA111" }));
+		const [signup] = await listSignups("groomsmen");
+		await setSignupStatus(signup.id, "Declined");
+		expect(fakeDb.guest.rows.find((g) => g.code === "ADA111")).toMatchObject({ source: "", plusOne: 0 });
+	});
+
+	it("reports a sign-up that no longer exists", async () => {
+		expect(await setSignupStatus("nope", "Confirmed")).toBe(false);
 	});
 });

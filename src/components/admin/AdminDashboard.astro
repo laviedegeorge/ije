@@ -1,33 +1,39 @@
 ---
 /**
- * Admin view: Asoebi and Groomsmen responses (confirm / decline), the people
- * invited to them with their personal links, and the guest list from the RSVPs
- * tab. Confirming updates the guest's row on the Guests tab.
+ * Admin view of the Neon database: the guest list with everyone's personal links (add, edit,
+ * remove), the RSVPs, and the asoebi and groomsmen sign-ups (confirm / decline). Confirming a
+ * sign-up marks the guest on the list.
  */
-import type { InterestResponse } from "@/util/interestSheet";
 import type { Guest } from "@/util/inviteList";
+import type { InterestResponse } from "@/util/signups";
 import ShareButtons from "@/components/admin/ShareButtons.astro";
 import { inviteMessage } from "@/data/shareInvite";
 import { GUEST_CATEGORIES, inviteLink, type InviteKind } from "@/util/inviteLinks";
-import type { RsvpGuest } from "@/util/rsvpSheet";
+import { countryLabel, type Rsvp } from "@/util/rsvpStore";
 
 interface Props {
-	/** null when the tab couldn't be read. */
+	/** Each list is null when the database couldn't be read. */
+	guests: Guest[] | null;
+	/** Every reply, including ones from before personal links (no guest). */
+	rsvps: Rsvp[] | null;
 	asoebi: InterestResponse[] | null;
 	groomsmen: InterestResponse[] | null;
-	rsvps: RsvpGuest[] | null;
-	/** Guests ticked for asoebi and/or groomsmen. */
-	invitees: Guest[] | null;
 	/** The address the admin page is open on, for building links. */
 	origin: string;
 }
 
-const { asoebi, groomsmen, rsvps, invitees, origin } = Astro.props;
+const { guests, rsvps, asoebi, groomsmen, origin } = Astro.props;
 
-const inviteKinds = (g: Guest): { kind: InviteKind; label: string }[] => [
+const rsvpByGuest = new Map((rsvps ?? []).filter((r) => r.guestId).map((r) => [r.guestId!, r]));
+
+const linkKinds = (g: Guest): { kind: InviteKind; label: string }[] => [
+	{ kind: "invite", label: "Invitation" },
 	...(g.asoebi ? [{ kind: "asoebi" as const, label: "Asoebi" }] : []),
 	...(g.groomsmen ? [{ kind: "groomsmen" as const, label: "Groomsmen" }] : []),
 ];
+
+const replyLabel = (r: Rsvp | undefined) => (!r ? "No reply yet" : r.attending ? "Coming" : "Can't come");
+const replyState = (r: Rsvp | undefined) => (!r ? "none" : r.attending ? "yes" : "no");
 
 const lists = [
 	{ id: "asoebi", label: "Asoebi", rows: asoebi },
@@ -37,24 +43,25 @@ const lists = [
 const pendingCount = (rows: InterestResponse[] | null) =>
 	rows?.filter((r) => r.status === "Pending").length ?? 0;
 
-// Every row on the RSVPs tab is one attending person (a plus one has their own row).
-const guests = rsvps ?? [];
+// People, not replies: a plus one counts as a second person.
+const replies = rsvps ?? [];
+const coming = replies.filter((r) => r.attending);
+const people = (rows: Rsvp[]) => rows.reduce((n, r) => n + (r.plusOneName ? 2 : 1), 0);
 const summary = [
-	{ label: "Attending", count: guests.length },
-	{ label: "RSVPs", count: guests.filter((g) => !g.plusOneOf).length },
-	{ label: "Plus ones", count: guests.filter((g) => g.plusOneOf).length },
-	{ label: "Traditional", count: guests.filter((g) => g.traditional).length },
-	{ label: "White Wedding", count: guests.filter((g) => g.white).length },
-	{ label: "From abroad", count: guests.filter((g) => g.country && g.country !== "Nigeria").length },
+	{ label: "Invited", count: guests?.length ?? 0 },
+	{ label: "Replied", count: replies.length },
+	{ label: "People coming", count: people(coming) },
+	{ label: "Can't come", count: replies.length - coming.length },
+	{ label: "Traditional", count: people(coming.filter((r) => r.traditional)) },
+	{ label: "White Wedding", count: people(coming.filter((r) => r.white)) },
 ];
-const eventsLabel = (g: RsvpGuest) =>
-	[g.traditional && "Traditional", g.white && "White"].filter(Boolean).join(" + ");
-const travelLabel = (g: RsvpGuest) => [g.arrival, g.departure].filter(Boolean).join(" → ");
+const eventsLabel = (r: Rsvp) => [r.traditional && "Traditional", r.white && "White"].filter(Boolean).join(" + ");
+const travelLabel = (r: Rsvp) => [r.arrival, r.departure].filter(Boolean).join(" → ");
 
-const formatDate = (iso: string) => {
-	const d = new Date(iso);
+const formatDate = (when: string | Date) => {
+	const d = new Date(when);
 	return Number.isNaN(d.getTime())
-		? iso
+		? String(when)
 		: d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lagos" });
 };
 ---
@@ -63,12 +70,10 @@ const formatDate = (iso: string) => {
 	<header class="dash__head">
 		<h1 class="dash__title">Admin</h1>
 		<div class="dash__head-actions">
-			<button type="button" class="dash__action dash__action--confirm" data-open-invite>
-				Invite
+			<button type="button" class="dash__action dash__action--confirm" data-open-guest>
+				Add guest
 			</button>
-			<button type="button" class="dash__action dash__action--confirm" data-open-rsvp-link>
-				RSVP link
-			</button>
+			<a class="dash__action dash__action--link" href="/api/admin/export" download>Download CSV</a>
 			<form method="post" action="/api/admin/login">
 				<input type="hidden" name="logout" value="1" />
 				<button type="submit" class="dash__signout">Sign out</button>
@@ -76,134 +81,200 @@ const formatDate = (iso: string) => {
 		</div>
 	</header>
 
-	<dialog class="dash__dialog" aria-labelledby="rsvp-link-title" data-rsvp-link-dialog>
+	<dialog class="dash__dialog" aria-labelledby="guest-title" data-guest-dialog>
 		<div class="dash__dialog-body">
 			<div class="dash__dialog-head">
-				<h2 id="rsvp-link-title" class="dash__dialog-title">RSVP link</h2>
-				<button type="button" class="dash__close" data-close-dialog aria-label="Close">
-					<span aria-hidden="true">×</span>
-				</button>
-			</div>
-			<form class="dash__link-form" data-rsvp-link-form>
-				<label class="dash__label" for="rsvp-link-name">Name to greet</label>
-				<input
-					id="rsvp-link-name"
-					class="dash__input"
-					type="text"
-					maxlength="80"
-					autocomplete="off"
-					placeholder="Mr. & Mrs. Anderson"
-					data-rsvp-link-name
-				/>
-				<p class="dash__hint">Shown exactly as typed: “Hi Mr. &amp; Mrs. Anderson,”</p>
-
-				<label class="dash__label" for="rsvp-link-output">Link</label>
-				<input id="rsvp-link-output" class="dash__input dash__input--link" type="text" readonly data-rsvp-link-output />
-
-				<ShareButtons />
-			</form>
-		</div>
-	</dialog>
-
-	<dialog class="dash__dialog" aria-labelledby="invite-title" data-invite-dialog>
-		<div class="dash__dialog-body">
-			<div class="dash__dialog-head">
-				<h2 id="invite-title" class="dash__dialog-title">Invite to asoebi / groomsmen</h2>
+				<h2 id="guest-title" class="dash__dialog-title" data-guest-title>Add a guest</h2>
 				<button type="button" class="dash__close" data-close-dialog aria-label="Close">
 					<span aria-hidden="true">×</span>
 				</button>
 			</div>
 
-			<form class="dash__link-form" data-invite-form novalidate>
-				<label class="dash__label" for="invite-name">Name</label>
-				<input id="invite-name" class="dash__input" type="text" name="name" maxlength="100" autocomplete="off" required />
+			<form class="dash__link-form" data-guest-form novalidate>
+				<input type="hidden" name="id" />
+				<label class="dash__label" for="guest-name">Name</label>
+				<input id="guest-name" class="dash__input" type="text" name="name" maxlength="100" autocomplete="off" required />
 
-				<label class="dash__label" for="invite-category">Category</label>
-				<select id="invite-category" class="dash__input" name="category" required>
+				<label class="dash__label" for="guest-category">Category</label>
+				<select id="guest-category" class="dash__input" name="category" required>
 					<option value="">Choose…</option>
 					{GUEST_CATEGORIES.map((c) => <option value={c}>{c}</option>)}
 				</select>
 
-				<label class="dash__label" for="invite-plus-one">Plus ones</label>
-				<input id="invite-plus-one" class="dash__input dash__input--short" type="number" name="plusOne" min="0" max="10" value="0" inputmode="numeric" />
+				<label class="dash__label" for="guest-plus-one">Plus ones</label>
+				<input id="guest-plus-one" class="dash__input dash__input--short" type="number" name="plusOne" min="0" max="10" value="0" inputmode="numeric" />
+				<p class="dash__hint">Above 0 lets them add a plus one when they RSVP.</p>
 
 				<fieldset class="dash__checks">
-					<legend class="dash__label">Invite to</legend>
+					<legend class="dash__label">Also invite to</legend>
 					<label><input type="checkbox" name="asoebi" /> Asoebi</label>
 					<label><input type="checkbox" name="groomsmen" /> Groomsmen</label>
 				</fieldset>
 
-				<p class="dash__error" role="alert" data-invite-error hidden></p>
+				<p class="dash__error" role="alert" data-guest-error hidden></p>
 				<div class="dash__dialog-actions">
-					<button type="submit" class="dash__action dash__action--confirm" data-invite-submit>Add and get link</button>
+					<button type="submit" class="dash__action dash__action--confirm" data-guest-submit>Add and get link</button>
 				</div>
 			</form>
 
-			<div class="dash__link-form" data-invite-result hidden>
-				<p class="dash__hint dash__hint--lead" data-invite-added></p>
-				{(["asoebi", "groomsmen"] as const).map((kind) => (
+			<div class="dash__link-form" data-guest-result hidden>
+				<p class="dash__hint dash__hint--lead" data-guest-added></p>
+				{(["invite", "asoebi", "groomsmen"] as const).map((kind) => (
 					<div class="dash__invite-link" data-invite-link={kind} hidden>
-						<label class="dash__label" for={`invite-link-${kind}`}>{kind === "asoebi" ? "Asoebi link" : "Groomsmen link"}</label>
+						<label class="dash__label" for={`invite-link-${kind}`}>
+							{kind === "invite" ? "Invitation (with the RSVP)" : kind === "asoebi" ? "Asoebi link" : "Groomsmen link"}
+						</label>
 						<input id={`invite-link-${kind}`} class="dash__input dash__input--link" type="text" readonly data-link-output />
 						<ShareButtons />
 					</div>
 				))}
 				<div class="dash__dialog-actions">
-					<button type="button" class="dash__action" data-invite-again>Invite someone else</button>
+					<button type="button" class="dash__action" data-guest-again>Add someone else</button>
 				</div>
 			</div>
 		</div>
 	</dialog>
 
 	<div class="dash__tabs" role="tablist" aria-label="Lists">
-		{lists.map((list, i) => (
+		<button type="button" role="tab" class="dash__tab" id="dash-tab-guests" aria-controls="dash-panel-guests" aria-selected="true" tabindex="0">
+			Guests
+		</button>
+		<button type="button" role="tab" class="dash__tab" id="dash-tab-rsvps" aria-controls="dash-panel-rsvps" aria-selected="false" tabindex="-1">
+			RSVPs
+		</button>
+		{lists.map((list) => (
 			<button
 				type="button"
 				role="tab"
 				class="dash__tab"
 				id={`dash-tab-${list.id}`}
 				aria-controls={`dash-panel-${list.id}`}
-				aria-selected={i === 0 ? "true" : "false"}
-				tabindex={i === 0 ? 0 : -1}
+				aria-selected="false"
+				tabindex="-1"
 			>
 				{list.label}
 				{pendingCount(list.rows) ? <span class="dash__badge">{pendingCount(list.rows)}</span> : null}
 			</button>
 		))}
-		<button
-			type="button"
-			role="tab"
-			class="dash__tab"
-			id="dash-tab-invites"
-			aria-controls="dash-panel-invites"
-			aria-selected="false"
-			tabindex="-1"
-		>
-			Invitations
-		</button>
-		<button
-			type="button"
-			role="tab"
-			class="dash__tab"
-			id="dash-tab-guests"
-			aria-controls="dash-panel-guests"
-			aria-selected="false"
-			tabindex="-1"
-		>
-			Guest list
-		</button>
 	</div>
 
-	{lists.map((list, i) => (
-		<section class="dash__panel" role="tabpanel" id={`dash-panel-${list.id}`} aria-labelledby={`dash-tab-${list.id}`} hidden={i !== 0}>
+	<section class="dash__panel" role="tabpanel" id="dash-panel-guests" aria-labelledby="dash-tab-guests">
+		{guests === null ? (
+			<p class="dash__empty">Couldn't read the guest list. Check the database connection and reload.</p>
+		) : guests.length === 0 ? (
+			<p class="dash__empty">No one on the guest list yet. Use <strong>Add guest</strong> above.</p>
+		) : (
+			<>
+				<div class="dash__filters">
+					<label class="visually-hidden" for="guest-search">Find a guest</label>
+					<input id="guest-search" class="dash__input dash__search" type="search" placeholder="Find a guest by name or code" autocomplete="off" data-guest-search />
+					<select class="dash__input dash__filter" aria-label="Show" data-guest-filter>
+						<option value="all">Everyone ({guests.length})</option>
+						<option value="none">No reply yet ({guests.filter((g) => !rsvpByGuest.has(g.id)).length})</option>
+						<option value="yes">Coming ({guests.filter((g) => rsvpByGuest.get(g.id)?.attending).length})</option>
+						<option value="no">Can't come ({guests.filter((g) => rsvpByGuest.get(g.id)?.attending === false).length})</option>
+					</select>
+				</div>
+				<ul class="dash__responses">
+					{guests.map((g) => {
+						const reply = rsvpByGuest.get(g.id);
+						return (
+							<li
+								class="dash__response dash__invitee"
+								data-guest={JSON.stringify({ id: g.id, name: g.name, category: g.category, plusOne: g.plusOne, asoebi: g.asoebi, groomsmen: g.groomsmen, code: g.code })}
+								data-search={`${g.name} ${g.code}`.toLowerCase()}
+								data-reply={replyState(reply)}
+							>
+								<div class="dash__who">
+									<p class="dash__name">{g.name}</p>
+									<p class="dash__meta">
+										{[g.category, g.plusOne ? `+${g.plusOne}` : "", g.source, g.code].filter(Boolean).join(" · ")}
+									</p>
+									<p class="dash__meta">
+										<span class="dash__reply" data-reply-state={replyState(reply)}>{replyLabel(reply)}</span>
+										{reply && <> · {formatDate(reply.updatedAt)}</>}
+									</p>
+									<div class="dash__row-actions">
+										<button type="button" class="dash__text-btn" data-edit-guest>Edit</button>
+										<button type="button" class="dash__text-btn dash__text-btn--danger" data-remove-guest>Remove</button>
+									</div>
+								</div>
+								<div class="dash__invitee-links">
+									{linkKinds(g).map(({ kind, label }) => {
+										const link = inviteLink(origin, kind, g.name, g.code);
+										return (
+											<div class="dash__invitee-link">
+												<span class="dash__status">{label}</span>
+												<ShareButtons message={inviteMessage(kind, g.name, link)} link={link} />
+											</div>
+										);
+									})}
+								</div>
+							</li>
+						);
+					})}
+				</ul>
+				<p class="dash__empty" hidden data-guest-none>No guests match.</p>
+			</>
+		)}
+	</section>
+
+	<section class="dash__panel" role="tabpanel" id="dash-panel-rsvps" aria-labelledby="dash-tab-rsvps" hidden>
+		{rsvps === null ? (
+			<p class="dash__empty">Couldn't read the RSVPs. Check the database connection and reload.</p>
+		) : (
+			<>
+				<dl class="dash__summary">
+					{summary.map((item) => (
+						<div class="dash__stat">
+							<dt>{item.label}</dt>
+							<dd>{item.count}</dd>
+						</div>
+					))}
+				</dl>
+
+				{rsvps.length === 0 ? (
+					<p class="dash__empty">No RSVPs yet.</p>
+				) : (
+					<div class="dash__table-scroll">
+						<table class="dash__table dash__table--guests">
+							<thead>
+								<tr><th>Name</th><th>Reply</th><th>Events</th><th>Phone</th><th>From</th><th>Travel</th><th>Message</th><th>Replied</th></tr>
+							</thead>
+							<tbody>
+								{rsvps.map((r) => (
+									<tr>
+										<td>
+											{r.name}
+											{r.plusOneName && <span class="dash__plus-one">+1 {r.plusOneName}</span>}
+										</td>
+										<td data-label="Reply"><span class="dash__reply" data-reply-state={r.attending ? "yes" : "no"}>{r.attending ? "Coming" : "Can't come"}</span></td>
+										<td data-label="Events">{eventsLabel(r)}</td>
+										<td data-label="Phone">{r.phone && <a href={`tel:${r.phone}`}>{r.phone}</a>}</td>
+										<td data-label="From">{countryLabel(r)}</td>
+										<td data-label="Travel">{travelLabel(r)}</td>
+										<td data-label="Message">{[r.message, r.notes].filter(Boolean).join(" · ")}</td>
+										<td data-label="Replied">{formatDate(r.updatedAt)}</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				)}
+			</>
+		)}
+	</section>
+
+	{lists.map((list) => (
+		<section class="dash__panel" role="tabpanel" id={`dash-panel-${list.id}`} aria-labelledby={`dash-tab-${list.id}`} hidden>
 			{list.rows === null ? (
-				<p class="dash__empty">Couldn't read the {list.label} tab. Check the Apps Script setup and reload.</p>
+				<p class="dash__empty">Couldn't read the {list.label} sign-ups. Check the database connection and reload.</p>
 			) : list.rows.length === 0 ? (
-				<p class="dash__empty">No responses yet.</p>
+				<p class="dash__empty">No sign-ups yet.</p>
 			) : (
 				<ul class="dash__responses">
 					{list.rows.map((r) => (
-						<li class="dash__response" data-list={list.id} data-submitted-at={r.submittedAt} data-code={r.code} data-status={r.status}>
+						<li class="dash__response" data-signup-id={r.id} data-status={r.status}>
 							<div class="dash__who">
 								<p class="dash__name">{r.name}</p>
 								<p class="dash__meta">
@@ -225,80 +296,6 @@ const formatDate = (iso: string) => {
 			)}
 		</section>
 	))}
-
-	<section class="dash__panel" role="tabpanel" id="dash-panel-invites" aria-labelledby="dash-tab-invites" hidden>
-		{invitees === null ? (
-			<p class="dash__empty">Couldn't read the Guests tab. Check the Apps Script setup and reload.</p>
-		) : invitees.length === 0 ? (
-			<p class="dash__empty">No one has been invited to asoebi or groomsmen yet. Use <strong>Invite</strong> above.</p>
-		) : (
-			<ul class="dash__responses">
-				{invitees.map((g) => (
-					<li class="dash__response dash__invitee">
-						<div class="dash__who">
-							<p class="dash__name">{g.name}</p>
-							<p class="dash__meta">
-								{[g.category, g.plusOne ? `+${g.plusOne}` : "", g.code].filter(Boolean).join(" · ")}
-							</p>
-						</div>
-						<div class="dash__invitee-links">
-							{inviteKinds(g).map(({ kind, label }) => {
-								const link = inviteLink(origin, kind, g.name, g.code);
-								return (
-									<div class="dash__invitee-link">
-										<span class="dash__status">{label}</span>
-										<ShareButtons message={inviteMessage(kind, g.name, link)} link={link} />
-									</div>
-								);
-							})}
-						</div>
-					</li>
-				))}
-			</ul>
-		)}
-	</section>
-
-	<section class="dash__panel" role="tabpanel" id="dash-panel-guests" aria-labelledby="dash-tab-guests" hidden>
-		{rsvps === null ? (
-			<p class="dash__empty">Couldn't read the RSVPs tab. Check the Apps Script setup and reload.</p>
-		) : rsvps.length === 0 ? (
-			<p class="dash__empty">No RSVPs yet.</p>
-		) : (
-			<>
-				<dl class="dash__summary">
-					{summary.map((item) => (
-						<div class="dash__stat">
-							<dt>{item.label}</dt>
-							<dd>{item.count}</dd>
-						</div>
-					))}
-				</dl>
-
-				<div class="dash__table-scroll">
-					<table class="dash__table dash__table--guests">
-						<thead>
-							<tr><th>Name</th><th>Events</th><th>Phone</th><th>From</th><th>Travel</th><th>RSVPed</th></tr>
-						</thead>
-						<tbody>
-							{rsvps.map((g) => (
-								<tr>
-									<td>
-										{g.name}
-										{g.plusOneOf && <span class="dash__plus-one">Plus one of {g.plusOneOf}</span>}
-									</td>
-									<td data-label="Events">{eventsLabel(g)}</td>
-									<td data-label="Phone">{g.phone && <a href={`tel:${g.phone}`}>{g.phone}</a>}</td>
-									<td data-label="From">{g.country}</td>
-									<td data-label="Travel">{travelLabel(g)}</td>
-									<td data-label="RSVPed">{formatDate(g.submittedAt)}</td>
-								</tr>
-							))}
-						</tbody>
-					</table>
-				</div>
-			</>
-		)}
-	</section>
 </section>
 
 <script>
@@ -308,6 +305,68 @@ const formatDate = (iso: string) => {
 </script>
 
 <style>
+	.dash__filters {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin-bottom: 0.9rem;
+	}
+
+	.dash__search {
+		flex: 1 1 16rem;
+	}
+
+	.dash__filter {
+		flex: 0 1 14rem;
+	}
+
+	.dash__response[hidden] {
+		display: none;
+	}
+
+	.dash__reply {
+		font-weight: 700;
+	}
+
+	.dash__reply[data-reply-state="yes"] {
+		color: rgb(60 110 60);
+	}
+
+	.dash__reply[data-reply-state="no"] {
+		color: rgb(150 45 35);
+	}
+
+	.dash__row-actions {
+		display: flex;
+		gap: 1rem;
+		margin-top: 0.4rem;
+	}
+
+	.dash__text-btn {
+		padding: 0.2rem 0;
+		border: none;
+		background: none;
+		color: var(--text-muted);
+		font: inherit;
+		font-size: 0.85rem;
+		font-weight: 600;
+		text-decoration: underline;
+		cursor: pointer;
+	}
+
+	.dash__text-btn--danger {
+		color: rgb(150 45 35);
+	}
+
+	.visually-hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
 	.dash {
 		max-width: 60rem;
 		margin: 0 auto;

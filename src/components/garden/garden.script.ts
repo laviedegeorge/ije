@@ -1,6 +1,9 @@
 // Drives the garden invitation rendered by GardenExperience.astro: the envelope, the chapters and
-// the three.js scene. A port of the React layer in Wedoo's Garden Experience template.
-import { CHAPTERS, type ChapterId, type GardenContent, type GardenPhoto } from "./content";
+// the three.js scene. A port of the React layer in Wedoo's Garden Experience template. Each chapter
+// panel is cloned from its <template>; after it is placed, a "garden:panel" event on the root lets
+// a page's own script wire up what is in it (see rsvp.script.ts).
+import { PAGE_LOADER_LEAVING } from "@/components/loader/PageLoader.script";
+import type { ChapterId, GardenContent, GardenPhoto } from "./content";
 import { createGardenScene, PLACES, type GardenScene, type TimeOfDay } from "./garden-scene";
 
 // The parts of Spotify's iFrame API the song player uses.
@@ -23,11 +26,8 @@ declare global {
   }
 }
 
-const SPOTS = CHAPTERS.filter((c) => PLACES[c.id].anchor);
 /** On phones a chapter opens as a bottom sheet; the camera lifts its object into the space above. */
 const SHEET_SHIFT = 0.16;
-/** Font-family values for canvas lettering in the 3D scene (loaded by the page). */
-const FONTS = { display: '"Bodoni Moda"', body: '"Figtree"' };
 
 const setStyle = (el: HTMLElement, prop: string, value: string) => {
   if (el.style.getPropertyValue(prop) !== value) el.style.setProperty(prop, value);
@@ -38,14 +38,17 @@ const setEdge = (el: HTMLElement, edge: string) => {
 
 export function mountGarden(root: HTMLElement): void {
   const content = JSON.parse(root.dataset.content ?? "") as GardenContent;
+  const CHAPTERS = content.chapters;
+  const SPOTS = CHAPTERS.filter((c) => c.id !== "welcome" && PLACES[c.id].anchor);
   const find = <T extends Element = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
 
   const canvas = find<HTMLCanvasElement>("[data-world]");
   const fallback = find("[data-fallback]");
   const loading = find("[data-loading]");
-  const opening = find("[data-opening]");
-  const sealed = find("[data-sealed]");
-  const seal = find("[data-seal]");
+  // No envelope when content.sealed is false: the garden opens straight away.
+  const opening = root.querySelector<HTMLElement>("[data-opening]");
+  const sealed = root.querySelector<HTMLElement>("[data-sealed]");
+  const seal = root.querySelector<HTMLElement>("[data-seal]");
   const spotsHost = find("[data-spots]");
   const app = find("[data-app]");
   const stage = find("[data-stage]");
@@ -117,7 +120,7 @@ export function mountGarden(root: HTMLElement): void {
       content,
       phone,
       reduceMotion: motionQuery.matches,
-      fonts: FONTS,
+      fonts: content.fonts,
       onReady: () => loading.classList.add("gone"),
       onFrame: placeOverlay,
       onError: showFallback,
@@ -145,7 +148,7 @@ export function mountGarden(root: HTMLElement): void {
 
   // The two seal halves and a few wax crumbs fall away under gravity.
   function dropSeal() {
-    seal.querySelectorAll<HTMLElement>(".half").forEach((half, i) => {
+    seal?.querySelectorAll<HTMLElement>(".half").forEach((half, i) => {
       const side = i ? 1 : -1;
       half.animate(
         [
@@ -163,7 +166,7 @@ export function mountGarden(root: HTMLElement): void {
       const crumb = document.createElement("i"), size = 3 + Math.random() * 4, x = (Math.random() - 0.5) * 80;
       crumb.className = "crumb";
       crumb.style.width = crumb.style.height = `${size}px`;
-      seal.appendChild(crumb);
+      seal?.appendChild(crumb);
       crumb.animate(
         [
           { transform: "translate(0, 0)", opacity: 1 },
@@ -176,8 +179,8 @@ export function mountGarden(root: HTMLElement): void {
   }
 
   function openGarden() {
-    opening.classList.replace("closed", "leaving");
-    window.setTimeout(() => opening.classList.replace("leaving", "gone"), 450);
+    opening?.classList.replace("closed", "leaving");
+    window.setTimeout(() => opening?.classList.replace("leaving", "gone"), 450);
     opened = true;
     app.classList.add("ready");
     scene?.setLive(true);
@@ -185,8 +188,8 @@ export function mountGarden(root: HTMLElement): void {
     scene?.flyTo(CHAPTERS[index].id);
   }
 
-  find("[data-envelope]").addEventListener("click", () => {
-    if (sealed.classList.contains("cracked") || sealed.classList.contains("opened")) return;
+  root.querySelector("[data-envelope]")?.addEventListener("click", () => {
+    if (!sealed || sealed.classList.contains("cracked") || sealed.classList.contains("opened")) return;
     const reduceMotion = motionQuery.matches;
     navigator.vibrate?.([14, 40, 8]);
     if (!reduceMotion) dropSeal();
@@ -208,6 +211,7 @@ export function mountGarden(root: HTMLElement): void {
   function renderChapter() {
     const chapter = CHAPTERS[index];
     const welcome = chapter.id === "welcome";
+    const template = find<HTMLTemplateElement>(`template[data-chapter="${chapter.id}"]`);
     const next = document.createElement("article");
     next.className = `panel enter${welcome ? " anchored" : ""}`;
     next.tabIndex = -1;
@@ -223,16 +227,19 @@ export function mountGarden(root: HTMLElement): void {
         handle.setAttribute("aria-expanded", String(expanded));
         handle.setAttribute("aria-label", expanded ? "Show less" : "Show more");
       };
-      setExpanded(false);
+      // A form doesn't fit the compact sheet (its buttons would sit below the fold), so a template
+      // marked data-expanded opens at full height; the handle still shrinks it.
+      setExpanded(template.dataset.expanded !== undefined);
       handle.addEventListener("click", () => setExpanded(!next.classList.contains("expanded")));
       next.append(handle);
     }
-    next.append(find<HTMLTemplateElement>(`template[data-chapter="${chapter.id}"]`).content.cloneNode(true));
+    next.append(template.content.cloneNode(true));
     const daysEl = next.querySelector("[data-days]");
     if (daysEl) daysEl.textContent = String(days);
     if (answered) showAnswered(next);
     panel.replaceWith(next);
     panel = next;
+    root.dispatchEvent(new CustomEvent("garden:panel", { detail: { chapter: chapter.id, panel: next } }));
 
     stage.dataset.side = PLACES[chapter.id].side ?? "right";
     navButtons.forEach((b, n) => {
@@ -267,6 +274,8 @@ export function mountGarden(root: HTMLElement): void {
     if (step) return go(index + Number(step.dataset.step));
     const photo = target.closest<HTMLElement>("[data-photo]");
     if (photo) return openLightbox(content.gallery[Number(photo.dataset.photo)]);
+    const copy = target.closest<HTMLButtonElement>("[data-copy]");
+    if (copy) return copyFrom(copy);
     if (target.closest("[data-yes]")) {
       // The link itself opens WhatsApp in a new tab; the panel then says thank you.
       answered = true;
@@ -278,6 +287,29 @@ export function mountGarden(root: HTMLElement): void {
       if (message) message.hidden = false;
     }
   });
+
+  // "Copied" feedback that resets itself after a moment. The Clipboard API needs https; elsewhere a
+  // hidden textarea does the copying.
+  async function copyFrom(button: HTMLButtonElement) {
+    const text = button.dataset.copy ?? "";
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.cssText = "position:fixed;opacity:0;pointer-events:none";
+      document.body.append(area);
+      area.select();
+      ok = document.execCommand("copy");
+      area.remove();
+    }
+    const label = button.dataset.label ?? (button.dataset.label = button.textContent ?? "");
+    button.textContent = ok ? "Copied" : "Copy failed";
+    window.setTimeout(() => { button.textContent = label; }, 2200);
+  }
 
   function showAnswered(el: HTMLElement) {
     const ask = el.querySelector<HTMLElement>("[data-ask-open]"), done = el.querySelector<HTMLElement>("[data-ask-done]");
@@ -505,4 +537,19 @@ export function mountGarden(root: HTMLElement): void {
   });
 
   renderChapter();
+  if (!content.sealed) whenPageLoaderLeaves(openGarden);
+}
+
+/**
+ * Without an envelope the garden opens on its own, with the camera's fly-in. Under the page's
+ * full-screen loader (PageLoader) that would play unseen, so it waits for the loader to start
+ * lifting and the fly-in plays as the garden is revealed.
+ */
+function whenPageLoaderLeaves(open: () => void) {
+  const html = document.documentElement;
+  if (!html.classList.contains("page-loader-active") || html.dataset.pageLoaderLeaving !== undefined) {
+    open();
+    return;
+  }
+  window.addEventListener(PAGE_LOADER_LEAVING, open, { once: true });
 }

@@ -1,7 +1,6 @@
 import type { APIRoute } from "astro";
-import { event } from "@/config/event";
 import { isAdmin } from "@/util/adminAuth";
-import { setResponseStatus, type ResponseStatus } from "@/util/googleSheetsApi";
+import { RESPONSE_STATUSES, setSignupStatus, type ResponseStatus } from "@/util/signups";
 
 export const prerender = false;
 
@@ -11,13 +10,7 @@ const json = (body: unknown, status = 200): Response =>
 		headers: { "Content-Type": "application/json" },
 	});
 
-const TABS: Record<string, string> = {
-	asoebi: event.sheets.asoebi,
-	groomsmen: event.sheets.groomsmen,
-};
-const STATUSES: ReadonlySet<string> = new Set(["Pending", "Confirmed", "Declined"]);
-
-/** Admin: set a response's Status (Confirming also updates the guest list). */
+/** Admin: set an asoebi / groomsmen sign-up's status (Confirming also updates the guest). */
 export const POST: APIRoute = async ({ request, cookies }) => {
 	if (!isAdmin(cookies)) return json({ ok: false, kind: "unauthorized" }, 401);
 
@@ -28,17 +21,18 @@ export const POST: APIRoute = async ({ request, cookies }) => {
 		return json({ ok: false, kind: "invalid_body" }, 400);
 	}
 
-	const sheet = TABS[String(body.list ?? "")];
-	const status = String(body.status ?? "");
-	const submittedAt = String(body.submittedAt ?? "");
-	const code = String(body.code ?? "");
-	if (!sheet || !STATUSES.has(status) || !submittedAt || !code) {
+	const id = String(body.id ?? "");
+	const status = String(body.status ?? "") as ResponseStatus;
+	if (!id || !RESPONSE_STATUSES.includes(status)) {
 		return json({ ok: false, kind: "invalid_body" }, 400);
 	}
 
-	const result = await setResponseStatus(sheet, submittedAt, code, status as ResponseStatus);
-	if (!result.ok) {
-		return json({ ok: false, kind: result.reason, message: "Couldn't update the sheet. Try again." }, 502);
+	try {
+		const found = await setSignupStatus(id, status);
+		if (!found) return json({ ok: false, kind: "not_found", message: "That sign-up is gone. Reload the page." }, 404);
+	} catch (err) {
+		console.error("[admin] status update failed:", err);
+		return json({ ok: false, kind: "upstream", message: "Couldn't save that. Try again." }, 502);
 	}
 	return json({ ok: true });
 };

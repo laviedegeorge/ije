@@ -1,0 +1,213 @@
+---
+/**
+ * The chapters of the home page garden, as <template>s for GardenExperience.astro. The RSVP
+ * chapter is only there for an invited guest: its form posts to /api/rsvp with the guest's code,
+ * and rsvp.script.ts sends it.
+ */
+import type { HomeInviteContent } from "@/data/homeInvite";
+import { RSVP_FIELD, RSVP_HONEYPOT_FIELD } from "@/util/rsvpForm";
+import type { Rsvp } from "@/util/rsvpStore";
+
+interface Props {
+  content: HomeInviteContent;
+  /** The guest's earlier reply, if any: the RSVP chapter opens on it, and the form is filled in. */
+  reply?: Rsvp | null;
+}
+
+const { content, reply = null } = Astro.props;
+const celebrations = new Set(content.gathering.items.map((item) => item.day)).size;
+const firstName = content.guestName.split(/\s+/)[0];
+const { gifts, rsvp } = content;
+const waHref = `https://wa.me/${content.whatsApp.replace(/\D/g, "")}`;
+// An earlier "can't come" leaves the event boxes as they were offered: both ticked.
+const accepted = reply?.attending ? reply : null;
+const country = accepted?.country ?? "nigeria";
+const replyState = reply ? (reply.attending ? "accepted" : "declined") : "";
+---
+
+<template data-chapter="welcome">
+  <p class="eyebrow">{content.welcome.eyebrow}</p>
+  <h1>{content.names[0]}{" "}<em>&amp;</em>{" "}{content.names[1]}</h1>
+  <hr class="rule" />
+  <p class="when">{content.dateLabel} · {content.city}</p>
+  <div class="count">
+    <div><b data-days>–</b><span>Days to go</span></div>
+    <div><b>{celebrations}</b><span>Celebrations</span></div>
+  </div>
+  <p class="note">{content.welcome.note}</p>
+</template>
+
+{content.story.paragraphs.length ? (
+  <template data-chapter="story">
+    <p class="eyebrow">{content.story.eyebrow}</p>
+    <h2>{content.story.headline}</h2>
+    {content.story.paragraphs.map((p) => <p>{p}</p>)}
+  </template>
+) : null}
+
+<template data-chapter="memories">
+  <p class="eyebrow">Moments</p>
+  <h2>A few of our favourite pictures</h2>
+  <p>Tap a photo to see it full screen.</p>
+  <div class="thumbs">
+    {content.gallery.map((photo, i) => (
+      <button type="button" data-photo={i}>
+        <img src={photo.thumb ?? photo.src} alt={photo.caption} loading="lazy" />
+        <span>{photo.caption}</span>
+      </button>
+    ))}
+  </div>
+</template>
+
+<template data-chapter="days">
+  <p class="eyebrow">{content.gathering.eyebrow}</p>
+  <h2>{content.gathering.headline}</h2>
+  <div class="list">
+    {content.gathering.items.map((item) => (
+      <div class="item">
+        <time>{item.day}<br />{item.time}</time>
+        <div><h3>{item.name}</h3><p>{item.details}</p></div>
+      </div>
+    ))}
+  </div>
+  <a class="linkish" href="/schedule">See the full schedule, with maps and calendar links</a>
+</template>
+
+<template data-chapter="travel">
+  <p class="eyebrow">Getting there</p>
+  <h2>Travel and dress code</h2>
+  <p>Both celebrations are in Owerri, Imo State.</p>
+  <div class="list">
+    {content.venues.map(({ dayLabel, event }) => (
+      <div class="venue">
+        <h3>{event.title}</h3>
+        <p class="venue-when">{dayLabel}{event.timeLabel ? ` · ${event.timeLabel}` : ""}</p>
+        {event.venue ? <p>{event.venue}, {event.location}.</p> : <p>{event.addressNote}</p>}
+        {event.directions ? <p class="note">{event.directions}</p> : null}
+        {event.notes ? <p class="note">{event.notes}</p> : null}
+        {event.mapHref ? <a class="linkish" href={event.mapHref} target="_blank" rel="noopener noreferrer">Open in Maps</a> : null}
+        {event.colorsOfTheDay?.length ? (
+          <>
+            <p class="swatches-label">Colours of the day</p>
+            <div class="swatches">
+              {event.colorsOfTheDay.map((c) => (
+                <div class="swatch"><i style={`background:${c.hex}`} />{c.name}</div>
+              ))}
+            </div>
+          </>
+        ) : null}
+      </div>
+    ))}
+  </div>
+</template>
+
+{rsvp && (
+  <template data-chapter="ask" data-expanded>
+    <p class="eyebrow">We saved you a seat</p>
+    {rsvp.open ? (
+    <>
+    <h2>Dear {firstName}, will you celebrate with us?</h2>
+    <form class="rsvp-form" novalidate data-rsvp-form data-reply={replyState}>
+      <input type="hidden" name="c" value={rsvp.code} />
+      <label>
+        <span>Your name</span>
+        <input type="text" name={RSVP_FIELD.fullName} value={reply?.name ?? content.guestName} autocomplete="name" required maxlength="100" />
+        <small class="field-error" data-error-for={RSVP_FIELD.fullName}></small>
+      </label>
+      <label>
+        <span>Phone number (WhatsApp)</span>
+        <input type="tel" name={RSVP_FIELD.phone} value={accepted?.phone ?? ""} autocomplete="tel" inputmode="tel" required placeholder="0803 123 4567 or +44 7700 900123" maxlength="32" />
+        <small class="field-error" data-error-for={RSVP_FIELD.phone}></small>
+      </label>
+      <label>
+        <span>Where are you coming from?</span>
+        <select name={RSVP_FIELD.countryResidence} data-country>
+          <option value="nigeria" selected={country === "nigeria"}>Nigeria</option>
+          <option value="uk" selected={country === "uk"}>United Kingdom</option>
+          <option value="usa" selected={country === "usa"}>United States</option>
+          <option value="other" selected={country === "other"}>Somewhere else</option>
+        </select>
+        <small class="field-error" data-error-for={RSVP_FIELD.countryResidence}></small>
+      </label>
+      <label hidden={country !== "other"} data-other-country>
+        <span>Country</span>
+        <input type="text" name={RSVP_FIELD.otherCountry} value={accepted?.otherCountry ?? ""} autocomplete="country-name" maxlength="60" />
+        <small class="field-error" data-error-for={RSVP_FIELD.otherCountry}></small>
+      </label>
+      <fieldset class="field">
+        <legend>Celebrations you'll attend</legend>
+        <div class="choice">
+          <label><input type="checkbox" name={RSVP_FIELD.eventTraditional} value="yes" checked={accepted ? accepted.traditional : true} /><span>Traditional<br /><small>Wed, Dec 23</small></span></label>
+          <label><input type="checkbox" name={RSVP_FIELD.eventWhite} value="yes" checked={accepted ? accepted.white : true} /><span>Church &amp; reception<br /><small>Sat, Dec 26</small></span></label>
+        </div>
+        <small class="field-error" data-error-for="events"></small>
+      </fieldset>
+      {rsvp.plusOne ? (
+        <>
+          <label class="check">
+            <input type="checkbox" name={RSVP_FIELD.hasPlusOne} value="yes" checked={Boolean(accepted?.plusOneName)} data-plus-one />
+            <span>I'm bringing a plus one</span>
+          </label>
+          <label hidden={!accepted?.plusOneName} data-plus-one-name>
+            <span>Their name</span>
+            <input type="text" name={RSVP_FIELD.plusOneName} value={accepted?.plusOneName ?? ""} maxlength="100" />
+            <small class="field-error" data-error-for={RSVP_FIELD.plusOneName}></small>
+          </label>
+        </>
+      ) : null}
+      <label>
+        <span>A note for the couple <span class="optional">(optional)</span></span>
+        <textarea name={RSVP_FIELD.messageCouple} rows="2" maxlength="1000">{reply?.message ?? ""}</textarea>
+        <small class="field-error" data-error-for={RSVP_FIELD.messageCouple}></small>
+      </label>
+      <input class="hp" type="text" name={RSVP_HONEYPOT_FIELD} tabindex="-1" autocomplete="off" aria-hidden="true" />
+      <p class="form-error" role="alert" hidden data-form-error></p>
+      <div class="reply-buttons">
+        <button class="primary" type="submit" data-accept>Joyfully accept</button>
+        <button class="secondary" type="button" data-decline>Regretfully decline</button>
+      </div>
+    </form>
+    <div class="done" role="status" hidden data-rsvp-done>
+      <h3>See you there, <span data-rsvp-first>{firstName}</span>.</h3>
+      <p>Your RSVP is in. We'll be in touch on WhatsApp nearer the day.</p>
+      <a class="linkish" href="/schedule">See the schedule and add it to your calendar</a>
+      <button class="linkish" type="button" data-rsvp-undo>Change my reply</button>
+    </div>
+    <div class="done" role="status" hidden data-rsvp-declined>
+      <h3>We'll miss you, {firstName}.</h3>
+      <p>Thank you for letting us know. You'll be in our hearts on the day.</p>
+      <a class="linkish" href={waHref} target="_blank" rel="noopener noreferrer">Send us a message on WhatsApp</a>
+      <button class="linkish" type="button" data-rsvp-undo>Change my reply</button>
+    </div>
+    <p class="note">Please reply by {rsvp.deadline}. You can change your reply from this link.</p>
+    </>
+    ) : (
+    <div class="done" role="status">
+      <h3>RSVPs closed on {rsvp.deadline}.</h3>
+      {replyState === "accepted" ? (
+        <p>We have your reply, {firstName}: you're coming, and we can't wait to see you.</p>
+      ) : replyState === "declined" ? (
+        <p>We have your reply, {firstName}: you can't make it, and you'll be in our hearts on the day.</p>
+      ) : (
+        <p>We didn't get a reply from you, {firstName}.</p>
+      )}
+      <p>{replyState ? "If your plans have changed" : "If you'd still like to come"}, please message us on WhatsApp.</p>
+      <a class="linkish" href={waHref} target="_blank" rel="noopener noreferrer">Message us on WhatsApp</a>
+      {replyState === "accepted" ? <a class="linkish" href="/schedule">See the schedule</a> : null}
+    </div>
+    )}
+  </template>
+)}
+
+<template data-chapter="registry">
+  <p class="eyebrow">Gifts</p>
+  <h2>Your presence is the gift</h2>
+  <p>Celebrating with you means the world to us. For those who have kindly asked how to bless us, we're accepting <strong>cash gifts and bank transfers only</strong>.</p>
+  <div class="account">
+    <p class="account-label">Send a cash gift</p>
+    <p class="account-number">{gifts.accountNumber}</p>
+    <p class="account-meta">{gifts.bankName}{gifts.accountName ? ` · ${gifts.accountName}` : ""}</p>
+    <button class="linkish" type="button" data-copy={gifts.accountNumber.replace(/\s/g, "")}>Copy account number</button>
+  </div>
+  <p>Giving from abroad? <a class="inline-link" href={waHref} target="_blank" rel="noopener noreferrer">Message us</a> and we'll let you know the easiest way to send your gift.</p>
+</template>

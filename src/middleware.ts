@@ -8,6 +8,8 @@ const UNGATED_PATHS = new Set(["/unlock", "/api/unlock", "/ff"]);
 
 /** Personal-link pages: a valid `?c=` code stands in for the site password. */
 const INVITE_PAGES: Record<string, InviteListKind> = {
+	// The wedding invitation: anyone on the guest list.
+	"/": "guest",
 	"/asoebi": "asoebi",
 	"/join": "join",
 };
@@ -60,8 +62,8 @@ const handleRequest: Parameters<typeof defineMiddleware>[0] = async (context, ne
 	}
 
 	// A guest opening their own invite link gets in without the password, and stays
-	// unlocked so they can browse the rest of the site. Only codes read from the
-	// sheet count; during an outage they fall back to the password page.
+	// unlocked so they can browse the rest of the site. Only codes found in the
+	// guest list count; if the database can't be reached they get the password page.
 	const inviteKind = INVITE_PAGES[pathname];
 	if (inviteKind && (await isValidInviteCode(inviteKind, context.url.searchParams.get("c")))) {
 		setGateCookie(context.cookies, password, context.url.protocol === "https:");

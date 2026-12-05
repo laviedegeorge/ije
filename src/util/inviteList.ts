@@ -1,14 +1,21 @@
 /**
- * The guest list (the workbook's "Guests" tab) and personal-link lookup for
- * /asoebi and /join. Links look like `/asoebi?n=ada&c=K7Q2M9`: the code grants
- * access, the first name is only there to make the link personal.
+ * The guest list (the Guest table in Neon) and personal-link lookup for the home page
+ * invitation, /asoebi and /join. Links look like `/?n=ada&c=K7Q2M9`: the code grants access,
+ * the first name is only there to make the link personal.
  */
-import { event } from "@/config/event";
-import { readSheetValues } from "@/util/googleSheetsApi";
+import { db, isDbConfigured } from "@/lib/db";
+import { newGuestCode, normalizeCode } from "@/util/guestCode";
 
-export type InviteListKind = "join" | "asoebi";
+export { normalizeCode };
+
+/** The sign-up pages, each open to the guests ticked for it. */
+export type InterestListKind = "join" | "asoebi";
+
+/** guest: anyone on the list (the home page invitation). */
+export type InviteListKind = "guest" | InterestListKind;
 
 export type Guest = {
+	id: string;
 	code: string;
 	name: string;
 	category: string;
@@ -16,111 +23,48 @@ export type Guest = {
 	plusOne: number;
 	asoebi: boolean;
 	groomsmen: boolean;
-};
-
-export type Invitee = { code: string; name: string };
-
-/** How long a fetched guest list is reused before asking the sheet again. */
-const CACHE_TTL_MS = 60_000;
-
-const TRUTHY = new Set(["true", "yes", "y", "x", "✓", "✔", "1"]);
-const isYes = (cell: string | undefined): boolean => TRUTHY.has((cell ?? "").trim().toLowerCase());
-
-/** Codes are case-insensitive in links; the sheet stores them upper-case. */
-export const normalizeCode = (s: string | null | undefined): string =>
-	(s ?? "").replace(/[^a-z0-9]/gi, "").toUpperCase();
-
-/** Header text → column index, matched case-insensitively. */
-export const headerColumns = (header: string[]): ((label: string) => number) => {
-	const index = new Map(header.map((h, i) => [h.trim().toLowerCase(), i]));
-	return (label) => index.get(label.toLowerCase()) ?? -1;
-};
-
-/** Rows from the Guests tab → guests. The header row decides which column is which. */
-export const parseGuestRows = (values: string[][]): Guest[] => {
-	const [header, ...rows] = values;
-	if (!header) return [];
-	const col = headerColumns(header);
-	const c = {
-		code: col("Code"),
-		name: col("Name"),
-		category: col("Category"),
-		source: col("Source"),
-		plusOne: col("Plus One"),
-		asoebi: col("Asoebi"),
-		groomsmen: col("Groomsmen"),
-	};
-	if (c.name === -1) return [];
-	const cell = (row: string[], i: number) => (i === -1 ? "" : (row[i] ?? "").trim());
-
-	return rows
-		.map((row) => ({
-			code: normalizeCode(cell(row, c.code)),
-			name: cell(row, c.name),
-			category: cell(row, c.category),
-			source: cell(row, c.source),
-			plusOne: Number.parseInt(cell(row, c.plusOne), 10) || 0,
-			asoebi: isYes(cell(row, c.asoebi)),
-			groomsmen: isYes(cell(row, c.groomsmen)),
-		}))
-		.filter((g) => g.name);
-};
-
-let cache: { guests: Guest[]; fetchedAt: number } | null = null;
-
-/** Test hook: forget the cached list. */
-export const resetGuestCache = (): void => {
-	cache = null;
+	createdAt: Date;
 };
 
 /**
- * The guest list, cached for a minute. If the sheet can't be read, the last
- * good list is reused; null means no list has been read yet.
+ * Who a personal link belongs to. id and plusOne are null only when there's no database to
+ * look in (local development without DATABASE_URL): the link is then trusted as it stands.
  */
-export const loadGuests = async (opts?: { fresh?: boolean }): Promise<Guest[] | null> => {
-	const now = Date.now();
-	if (!opts?.fresh && cache && now - cache.fetchedAt < CACHE_TTL_MS) return cache.guests;
-
-	const result = await readSheetValues(event.sheets.guests);
-	if (result.ok) {
-		cache = { guests: parseGuestRows(result.values), fetchedAt: now };
-		return cache.guests;
-	}
-
-	console.warn(
-		cache
-			? "[guests] sheet unavailable; using the last list read"
-			: "[guests] sheet unavailable and no cached list; trusting link names",
-	);
-	return cache?.guests ?? null;
-};
+export type Invitee = { id: string | null; code: string; name: string; plusOne: number | null };
 
 const titleCase = (s: string): string => s.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
 
-const findGuest = (guests: Guest[], kind: InviteListKind, code: string): Guest | undefined =>
-	guests.find((g) => g.code === code && (kind === "asoebi" ? g.asoebi : g.groomsmen));
+const isFor = (guest: Guest, kind: InviteListKind): boolean =>
+	kind === "guest" || (kind === "asoebi" ? guest.asoebi : guest.groomsmen);
+
+/** The guest with this code, or null when there's none or the database can't be reached. */
+export const findGuestByCode = async (rawCode: string | null | undefined): Promise<Guest | null> => {
+	const code = normalizeCode(rawCode);
+	if (!code || !isDbConfigured()) return null;
+	try {
+		return await db().guest.findUnique({ where: { code } });
+	} catch (err) {
+		console.error("[guests] lookup failed:", err);
+		return null;
+	}
+};
 
 /**
- * Strict check used by the password gate: true only when the code is on a guest
- * list actually read from the sheet (fresh or cached) and ticked for this page.
- * Unlike resolveInvitee, it never trusts a link during an outage.
+ * Strict check used by the password gate: true only when the code is on the guest list and
+ * ticked for this page. Unlike resolveInvitee, it never trusts a link it can't check.
  */
 export const isValidInviteCode = async (
 	kind: InviteListKind,
 	rawCode: string | null | undefined,
 ): Promise<boolean> => {
-	const code = normalizeCode(rawCode);
-	if (!code) return false;
-	const guests = await loadGuests();
-	return guests !== null && findGuest(guests, kind, code) !== undefined;
+	const guest = await findGuestByCode(rawCode);
+	return guest !== null && isFor(guest, kind);
 };
 
 /**
- * The guest a personal link belongs to, or null when the code isn't on the
- * list or isn't ticked for this page. If the sheet has never been readable
- * (e.g. an outage right after a deploy), the link is trusted and the first name
- * from it is shown; the site password still guards the page, and the form
- * can't save without the sheet anyway.
+ * The guest a personal link belongs to, or null when the code isn't on the list or isn't
+ * ticked for this page. Without a database (local development) the link is trusted and the
+ * first name from it is shown; nothing can be saved then anyway.
  */
 export const resolveInvitee = async (
 	kind: InviteListKind,
@@ -130,12 +74,47 @@ export const resolveInvitee = async (
 	const code = normalizeCode(rawCode);
 	if (!code) return null;
 
-	const guests = await loadGuests();
-	if (guests === null) {
+	if (!isDbConfigured()) {
 		const name = titleCase((linkName ?? "").replace(/[-_]+/g, " ").trim());
-		return { code, name: name || "there" };
+		return { id: null, code, name: name || "there", plusOne: null };
 	}
 
-	const guest = findGuest(guests, kind, code);
-	return guest ? { code: guest.code, name: guest.name } : null;
+	const guest = await findGuestByCode(code);
+	return guest && isFor(guest, kind)
+		? { id: guest.id, code: guest.code, name: guest.name, plusOne: guest.plusOne }
+		: null;
+};
+
+/** Everyone on the list, newest first. */
+export const listGuests = async (): Promise<Guest[]> =>
+	db().guest.findMany({ orderBy: { createdAt: "desc" } });
+
+export type GuestFields = {
+	name: string;
+	category: string;
+	plusOne: number;
+	asoebi: boolean;
+	groomsmen: boolean;
+};
+
+/** Adds someone to the list with a fresh code. */
+export const addGuest = async (fields: GuestFields): Promise<Guest> => {
+	// Codes are random; on the rare clash with an existing one, draw again.
+	for (let attempt = 0; ; attempt++) {
+		try {
+			return await db().guest.create({ data: { ...fields, code: newGuestCode() } });
+		} catch (err) {
+			const clash = (err as { code?: string }).code === "P2002";
+			if (!clash || attempt >= 4) throw err;
+		}
+	}
+};
+
+/** Changes someone's details. Their code (and so their links) stays the same. */
+export const updateGuest = (id: string, fields: GuestFields): Promise<Guest> =>
+	db().guest.update({ where: { id }, data: fields });
+
+/** Takes someone off the list. Their RSVP and sign-ups are kept, without the link to them. */
+export const deleteGuest = async (id: string): Promise<void> => {
+	await db().guest.delete({ where: { id } });
 };

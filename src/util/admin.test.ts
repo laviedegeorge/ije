@@ -1,18 +1,14 @@
 import type { AstroCookies } from "astro";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { event } from "@/config/event";
+
+vi.mock("@/lib/db", async () => (await import("@/test/fakeDb")).fakeDbModule);
+
+import { fakeDb, seedGuest } from "@/test/fakeDb";
 import { ADMIN_COOKIE, isAdmin, isAdminCodeCorrect } from "@/util/adminAuth";
 import { createGateToken } from "@/util/siteGate";
+import { listSignups } from "@/util/signups";
 import { POST as postStatus } from "@/pages/api/admin/status";
-import { POST as postGuest } from "@/pages/api/admin/guest";
-
-vi.mock("@/util/googleSheetsApi", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@/util/googleSheetsApi")>()),
-	setResponseStatus: vi.fn().mockResolvedValue({ ok: true }),
-	addGuestToSheet: vi.fn().mockResolvedValue({ ok: true, code: "NEW123" }),
-}));
-
-import { addGuestToSheet, setResponseStatus } from "@/util/googleSheetsApi";
+import { DELETE as deleteGuestRoute, PATCH as patchGuest, POST as postGuest } from "@/pages/api/admin/guest";
 
 const cookiesWith = (value?: string) =>
 	({ get: (name: string) => (name === ADMIN_COOKIE && value ? { value } : undefined) }) as unknown as AstroCookies;
@@ -29,9 +25,14 @@ const callStatus = (body: unknown, cookies: AstroCookies) =>
 		cookies,
 	} as Parameters<typeof postStatus>[0]) as Promise<Response>;
 
-beforeEach(() => {
+beforeEach(async () => {
 	vi.stubEnv("ADMIN_CODE", "admin-code");
-	vi.mocked(setResponseStatus).mockClear();
+	fakeDb.reset();
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const ada = await seedGuest({ code: "ADA111", name: "Ada Obi", asoebi: true });
+	await fakeDb.signup.create({
+		data: { list: "asoebi", guestId: ada.id, code: "ADA111", name: "Ada Obi", whatsapp: "+2348031234567", events: "Both" },
+	});
 });
 
 afterEach(() => {
@@ -59,76 +60,85 @@ describe("admin auth", () => {
 });
 
 describe("POST /api/admin/status", () => {
-	const body = { list: "asoebi", submittedAt: "2026-10-01T00:00:00.000Z", code: "ADA111", status: "Confirmed" };
+	const signupId = () => fakeDb.signup.rows[0].id;
 
 	it("requires the admin cookie", async () => {
-		const res = await callStatus(body, cookiesWith());
+		const res = await callStatus({ id: signupId(), status: "Confirmed" }, cookiesWith());
 		expect(res.status).toBe(401);
-		expect(setResponseStatus).not.toHaveBeenCalled();
+		expect(fakeDb.signup.rows[0].status).toBe("Pending");
 	});
 
-	it("updates the response's status on the right tab", async () => {
-		const res = await callStatus(body, cookiesWith(adminToken()));
+	it("updates the sign-up's status and marks the guest", async () => {
+		const res = await callStatus({ id: signupId(), status: "Confirmed" }, cookiesWith(adminToken()));
 		expect(res.status).toBe(200);
-		expect(setResponseStatus).toHaveBeenCalledWith(
-			event.sheets.asoebi,
-			body.submittedAt,
-			"ADA111",
-			"Confirmed",
-		);
+		expect((await listSignups("asoebi"))[0].status).toBe("Confirmed");
+		expect(fakeDb.guest.rows[0]).toMatchObject({ source: "Asoebi", plusOne: 1 });
 	});
 
-	it("rejects unknown lists and statuses", async () => {
+	it("rejects unknown statuses and missing sign-ups", async () => {
 		const token = adminToken();
-		expect((await callStatus({ ...body, list: "rsvps" }, cookiesWith(token))).status).toBe(400);
-		expect((await callStatus({ ...body, status: "Maybe" }, cookiesWith(token))).status).toBe(400);
-		expect(setResponseStatus).not.toHaveBeenCalled();
+		expect((await callStatus({ id: signupId(), status: "Maybe" }, cookiesWith(token))).status).toBe(400);
+		expect((await callStatus({ status: "Confirmed" }, cookiesWith(token))).status).toBe(400);
+		expect((await callStatus({ id: "gone", status: "Confirmed" }, cookiesWith(token))).status).toBe(404);
 	});
 
-	it("reports sheet failures", async () => {
-		vi.mocked(setResponseStatus).mockResolvedValueOnce({ ok: false, reason: "upstream" });
-		const res = await callStatus(body, cookiesWith(adminToken()));
+	it("reports database failures", async () => {
+		vi.spyOn(fakeDb, "$transaction").mockRejectedValueOnce(new Error("down"));
+		const res = await callStatus({ id: signupId(), status: "Confirmed" }, cookiesWith(adminToken()));
 		expect(res.status).toBe(502);
 	});
 });
 
-describe("POST /api/admin/guest", () => {
-	const invite = { name: "Ada Obi", category: "Friends of bride", plusOne: 1, asoebi: true, groomsmen: true };
-	const callGuest = (body: unknown, cookies: AstroCookies) =>
-		postGuest({
+describe("/api/admin/guest", () => {
+	const invite = { name: "Uche  Obi ", category: "Friends of bride", plusOne: 1, asoebi: false, groomsmen: true };
+	const callGuest = (handler: typeof postGuest, method: string, body: unknown, cookies: AstroCookies) =>
+		handler({
 			request: new Request("https://site.test/api/admin/guest", {
-				method: "POST",
+				method,
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify(body),
 			}),
 			cookies,
 		} as Parameters<typeof postGuest>[0]) as Promise<Response>;
 
-	beforeEach(() => vi.mocked(addGuestToSheet).mockClear());
-
 	it("requires the admin cookie", async () => {
-		const res = await callGuest(invite, cookiesWith());
-		expect(res.status).toBe(401);
-		expect(addGuestToSheet).not.toHaveBeenCalled();
+		expect((await callGuest(postGuest, "POST", invite, cookiesWith())).status).toBe(401);
+		expect((await callGuest(patchGuest, "PATCH", invite, cookiesWith())).status).toBe(401);
+		expect((await callGuest(deleteGuestRoute, "DELETE", { id: "x" }, cookiesWith())).status).toBe(401);
+		expect(fakeDb.guest.rows).toHaveLength(1);
 	});
 
-	it("adds the guest and returns their code", async () => {
-		const res = await callGuest(invite, cookiesWith(adminToken()));
+	it("adds a guest and returns their new code", async () => {
+		const res = await callGuest(postGuest, "POST", invite, cookiesWith(adminToken()));
 		expect(res.status).toBe(200);
-		expect(await res.json()).toEqual({ ok: true, code: "NEW123", name: "Ada Obi" });
-		expect(addGuestToSheet).toHaveBeenCalledWith(invite);
+		const body = await res.json();
+		expect(body).toMatchObject({ ok: true, name: "Uche Obi", code: expect.stringMatching(/^[A-Z2-9]{6}$/) });
+		expect(fakeDb.guest.rows.find((g) => g.code === body.code)).toMatchObject({ category: "Friends of bride", plusOne: 1, groomsmen: true });
+	});
+
+	it("adds guests invited to neither asoebi nor groomsmen", async () => {
+		const res = await callGuest(postGuest, "POST", { ...invite, groomsmen: false }, cookiesWith(adminToken()));
+		expect(res.status).toBe(200);
 	});
 
 	it("explains what's missing", async () => {
-		const res = await callGuest({ ...invite, asoebi: false, groomsmen: false }, cookiesWith(adminToken()));
+		const res = await callGuest(postGuest, "POST", { ...invite, category: "" }, cookiesWith(adminToken()));
 		expect(res.status).toBe(400);
-		expect((await res.json()).message).toBe("Tick Asoebi, Groomsmen or both.");
-		expect(addGuestToSheet).not.toHaveBeenCalled();
+		expect((await res.json()).message).toBe("Choose a category.");
 	});
 
-	it("reports a sheet failure", async () => {
-		vi.mocked(addGuestToSheet).mockResolvedValueOnce({ ok: false, reason: "upstream" });
-		const res = await callGuest(invite, cookiesWith(adminToken()));
-		expect(res.status).toBe(502);
+	it("edits a guest, keeping their code", async () => {
+		const ada = fakeDb.guest.rows[0];
+		const res = await callGuest(patchGuest, "PATCH", { ...invite, id: ada.id, name: "Ada Obi-Eze" }, cookiesWith(adminToken()));
+		expect(res.status).toBe(200);
+		expect(fakeDb.guest.rows[0]).toMatchObject({ code: "ADA111", name: "Ada Obi-Eze", groomsmen: true, plusOne: 1 });
+		expect((await callGuest(patchGuest, "PATCH", { ...invite, id: "gone" }, cookiesWith(adminToken()))).status).toBe(404);
+	});
+
+	it("removes a guest but keeps their sign-up", async () => {
+		const res = await callGuest(deleteGuestRoute, "DELETE", { id: fakeDb.guest.rows[0].id }, cookiesWith(adminToken()));
+		expect(res.status).toBe(200);
+		expect(fakeDb.guest.rows).toHaveLength(0);
+		expect(await listSignups("asoebi")).toHaveLength(1);
 	});
 });

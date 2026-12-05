@@ -1,6 +1,24 @@
 import { invitationCard, inviteMessage, whatsAppHref } from "@/data/shareInvite";
 import { inviteLink, type InviteKind } from "@/util/inviteLinks";
-import { rsvpLink } from "@/util/rsvpLink";
+
+/** Sends a JSON request to an admin API. Reloads when the sign-in has expired. */
+const sendJson = async (
+	url: string,
+	method: string,
+	payload: unknown,
+): Promise<{ ok: boolean; body: Record<string, unknown> | null }> => {
+	const response = await fetch(url, {
+		method,
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify(payload),
+	});
+	if (response.status === 401) {
+		window.location.reload();
+		return new Promise(() => {});
+	}
+	const body = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+	return { ok: response.ok && body?.ok === true, body };
+};
 
 const mountTabs = (root: HTMLElement): void => {
 	const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
@@ -32,7 +50,7 @@ const syncButtons = (item: HTMLElement): void => {
 };
 
 const mountStatusButtons = (root: HTMLElement): void => {
-	for (const item of root.querySelectorAll<HTMLElement>(".dash__response")) {
+	for (const item of root.querySelectorAll<HTMLElement>("[data-signup-id]")) {
 		syncButtons(item);
 		const label = item.querySelector<HTMLElement>("[data-status-label]");
 
@@ -45,26 +63,13 @@ const mountStatusButtons = (root: HTMLElement): void => {
 				for (const b of item.querySelectorAll<HTMLButtonElement>("[data-set-status]")) b.disabled = true;
 
 				try {
-					const response = await fetch("/api/admin/status", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({
-							list: item.dataset.list,
-							submittedAt: item.dataset.submittedAt,
-							code: item.dataset.code,
-							status,
-						}),
-					});
-					if (response.status === 401) {
-						window.location.reload();
-						return;
-					}
-					if (!response.ok) throw new Error(`HTTP ${response.status}`);
+					const { ok, body } = await sendJson("/api/admin/status", "POST", { id: item.dataset.signupId, status });
+					if (!ok) throw new Error(String(body?.message ?? "failed"));
 					item.dataset.status = status;
 					label.textContent = status;
 				} catch {
 					label.textContent = previous;
-					window.alert("Couldn't update the sheet. Please try again.");
+					window.alert("Couldn't save that. Please try again.");
 				} finally {
 					syncButtons(item);
 				}
@@ -141,75 +146,67 @@ const mountShareButtons = (root: HTMLElement): void => {
 		});
 };
 
-/** "RSVP link" dialog: type a name, copy or share the personal link. */
-const mountRsvpLinkDialog = (root: HTMLElement): void => {
-	const dialog = root.querySelector<HTMLDialogElement>("[data-rsvp-link-dialog]");
-	const form = dialog?.querySelector<HTMLFormElement>("[data-rsvp-link-form]");
-	const name = dialog?.querySelector<HTMLInputElement>("[data-rsvp-link-name]");
-	const output = dialog?.querySelector<HTMLInputElement>("[data-rsvp-link-output]");
-	const buttons = dialog?.querySelector("[data-share-buttons]") ?? null;
-	// Links point at whichever site the admin is open on (localhost, a preview, or live).
-	const siteUrl = window.location.origin;
-	if (!dialog || !form || !name || !output) return;
-
-	const update = () => {
-		const hasName = name.value.trim() !== "";
-		output.value = hasName ? rsvpLink(siteUrl, name.value) : "";
-		fillShareButtons(buttons, hasName ? inviteMessage("rsvp", name.value, output.value) : "", output.value);
-	};
-
-	root.querySelector("[data-open-rsvp-link]")?.addEventListener("click", () => {
-		name.value = "";
-		update();
-		dialog.showModal();
-		name.focus();
-	});
-	name.addEventListener("input", update);
-	output.addEventListener("focus", () => output.select());
-
-	// Enter in the name field copies the message.
-	form.addEventListener("submit", (e) => {
-		e.preventDefault();
-		buttons?.querySelector<HTMLButtonElement>("[data-copy-value]")?.click();
-	});
-
-	dialog.querySelector("[data-close-dialog]")?.addEventListener("click", () => dialog.close());
-	dialog.addEventListener("click", (e) => {
-		if (e.target === dialog) dialog.close();
-	});
+type GuestRow = {
+	id: string;
+	name: string;
+	category: string;
+	plusOne: number;
+	asoebi: boolean;
+	groomsmen: boolean;
+	code: string;
 };
 
-/** "Invite" dialog: add someone to Guests for asoebi / groomsmen, then copy their links. */
-const mountInviteDialog = (root: HTMLElement): void => {
-	const dialog = root.querySelector<HTMLDialogElement>("[data-invite-dialog]");
-	const form = dialog?.querySelector<HTMLFormElement>("[data-invite-form]");
-	const result = dialog?.querySelector<HTMLElement>("[data-invite-result]");
-	const error = dialog?.querySelector<HTMLElement>("[data-invite-error]");
-	const submit = dialog?.querySelector<HTMLButtonElement>("[data-invite-submit]");
-	const added = dialog?.querySelector<HTMLElement>("[data-invite-added]");
-	if (!dialog || !form || !result || !error || !submit || !added) return;
+const guestOf = (item: HTMLElement): GuestRow => JSON.parse(item.dataset.guest ?? "{}") as GuestRow;
 
-	// After adding someone, reload on close so they appear on the Invitations tab.
-	let addedSomeone = false;
+/** "Add guest" and each guest's "Edit": one dialog. After adding, it shows their links to send. */
+const mountGuestDialog = (root: HTMLElement): void => {
+	const dialog = root.querySelector<HTMLDialogElement>("[data-guest-dialog]");
+	const form = dialog?.querySelector<HTMLFormElement>("[data-guest-form]");
+	const result = dialog?.querySelector<HTMLElement>("[data-guest-result]");
+	const error = dialog?.querySelector<HTMLElement>("[data-guest-error]");
+	const submit = dialog?.querySelector<HTMLButtonElement>("[data-guest-submit]");
+	const added = dialog?.querySelector<HTMLElement>("[data-guest-added]");
+	const title = dialog?.querySelector<HTMLElement>("[data-guest-title]");
+	if (!dialog || !form || !result || !error || !submit || !added || !title) return;
+	const field = <T extends HTMLElement = HTMLInputElement>(name: string) => form.querySelector<T>(`[name="${name}"]`)!;
+
+	// After a change, reload on close so the list shows it.
+	let changed = false;
 	dialog.addEventListener("close", () => {
-		if (addedSomeone) window.location.reload();
+		if (changed) window.location.reload();
 	});
 
-	const showForm = () => {
+	const showForm = (guest?: GuestRow) => {
 		form.reset();
+		field("id").value = guest?.id ?? "";
+		if (guest) {
+			field("name").value = guest.name;
+			field<HTMLSelectElement>("category").value = guest.category;
+			field("plusOne").value = String(guest.plusOne);
+			field("asoebi").checked = guest.asoebi;
+			field("groomsmen").checked = guest.groomsmen;
+		}
+		title.textContent = guest ? `Edit ${guest.name}` : "Add a guest";
+		submit.textContent = guest ? "Save changes" : "Add and get link";
 		form.hidden = false;
 		result.hidden = true;
 		error.hidden = true;
 	};
-
-	root.querySelector("[data-open-invite]")?.addEventListener("click", () => {
-		showForm();
+	const open = (guest?: GuestRow) => {
+		showForm(guest);
 		dialog.showModal();
-		form.querySelector<HTMLInputElement>('[name="name"]')?.focus();
+		field("name").focus();
+	};
+
+	root.querySelector("[data-open-guest]")?.addEventListener("click", () => open());
+	root.addEventListener("click", (e) => {
+		const edit = (e.target as Element).closest("[data-edit-guest]");
+		const item = edit?.closest<HTMLElement>("[data-guest]");
+		if (item) open(guestOf(item));
 	});
-	dialog.querySelector("[data-invite-again]")?.addEventListener("click", () => {
+	dialog.querySelector("[data-guest-again]")?.addEventListener("click", () => {
 		showForm();
-		form.querySelector<HTMLInputElement>('[name="name"]')?.focus();
+		field("name").focus();
 	});
 	dialog.querySelector("[data-close-dialog]")?.addEventListener("click", () => dialog.close());
 	dialog.addEventListener("click", (e) => {
@@ -224,7 +221,9 @@ const mountInviteDialog = (root: HTMLElement): void => {
 		e.preventDefault();
 		error.hidden = true;
 		const data = new FormData(form);
+		const id = String(data.get("id") ?? "");
 		const payload = {
+			id: id || undefined,
 			name: String(data.get("name") ?? ""),
 			category: String(data.get("category") ?? ""),
 			plusOne: Number(data.get("plusOne") || 0),
@@ -232,39 +231,34 @@ const mountInviteDialog = (root: HTMLElement): void => {
 			groomsmen: data.get("groomsmen") === "on",
 		};
 
+		const label = submit.textContent;
 		submit.disabled = true;
-		submit.textContent = "Adding…";
+		submit.textContent = "Saving…";
 		try {
-			const response = await fetch("/api/admin/guest", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(payload),
-			});
-			if (response.status === 401) {
-				window.location.reload();
-				return;
-			}
-			const body = (await response.json().catch(() => null)) as
-				| { ok?: boolean; code?: string; name?: string; message?: string }
-				| null;
-			if (!response.ok || !body?.ok || !body.code) {
-				error.textContent = body?.message ?? "Couldn't add them to the sheet. Try again.";
+			const { ok, body } = await sendJson("/api/admin/guest", id ? "PATCH" : "POST", payload);
+			if (!ok || !body?.code) {
+				error.textContent = String(body?.message ?? "Couldn't save. Try again.");
 				error.hidden = false;
 				return;
 			}
+			changed = true;
+			if (id) {
+				dialog.close();
+				return;
+			}
 
-			const name = body.name ?? payload.name;
+			const name = String(body.name ?? payload.name);
+			const code = String(body.code);
 			added.textContent = `${name} is on the guest list. Send them their link:`;
 			for (const block of dialog.querySelectorAll<HTMLElement>("[data-invite-link]")) {
 				const kind = block.dataset.inviteLink as InviteKind;
-				block.hidden = !payload[kind];
+				block.hidden = kind !== "invite" && !payload[kind];
 				if (block.hidden) continue;
-				const link = inviteLink(window.location.origin, kind, name, body.code);
+				const link = inviteLink(window.location.origin, kind, name, code);
 				const output = block.querySelector<HTMLInputElement>("[data-link-output]");
 				if (output) output.value = link;
 				fillShareButtons(block.querySelector("[data-share-buttons]"), inviteMessage(kind, name, link), link);
 			}
-			addedSomeone = true;
 			form.hidden = true;
 			result.hidden = false;
 		} catch {
@@ -272,9 +266,54 @@ const mountInviteDialog = (root: HTMLElement): void => {
 			error.hidden = false;
 		} finally {
 			submit.disabled = false;
-			submit.textContent = "Add and get link";
+			submit.textContent = label;
 		}
 	});
+};
+
+/** Each guest's "Remove". */
+const mountRemoveButtons = (root: HTMLElement): void => {
+	root.addEventListener("click", async (e) => {
+		const btn = (e.target as Element).closest<HTMLButtonElement>("[data-remove-guest]");
+		const item = btn?.closest<HTMLElement>("[data-guest]");
+		if (!btn || !item) return;
+		const guest = guestOf(item);
+		const sure = window.confirm(
+			`Remove ${guest.name} from the guest list? Their links will stop working. Any RSVP they sent is kept.`,
+		);
+		if (!sure) return;
+		btn.disabled = true;
+		try {
+			const { ok } = await sendJson("/api/admin/guest", "DELETE", { id: guest.id });
+			if (!ok) throw new Error("failed");
+			item.remove();
+		} catch {
+			btn.disabled = false;
+			window.alert("Couldn't remove them. Please try again.");
+		}
+	});
+};
+
+/** Search box and reply filter over the guest list. */
+const mountGuestFilter = (root: HTMLElement): void => {
+	const search = root.querySelector<HTMLInputElement>("[data-guest-search]");
+	const filter = root.querySelector<HTMLSelectElement>("[data-guest-filter]");
+	const none = root.querySelector<HTMLElement>("[data-guest-none]");
+	if (!search || !filter) return;
+	const apply = () => {
+		const q = search.value.trim().toLowerCase();
+		let shown = 0;
+		for (const item of root.querySelectorAll<HTMLElement>("[data-guest]")) {
+			const match =
+				(!q || (item.dataset.search ?? "").includes(q)) &&
+				(filter.value === "all" || item.dataset.reply === filter.value);
+			item.hidden = !match;
+			if (match) shown++;
+		}
+		if (none) none.hidden = shown > 0;
+	};
+	search.addEventListener("input", apply);
+	filter.addEventListener("change", apply);
 };
 
 export const mountAdminDashboard = (): void => {
@@ -282,7 +321,8 @@ export const mountAdminDashboard = (): void => {
 	if (!root) return;
 	mountTabs(root);
 	mountStatusButtons(root);
-	mountRsvpLinkDialog(root);
-	mountInviteDialog(root);
+	mountGuestDialog(root);
+	mountRemoveButtons(root);
+	mountGuestFilter(root);
 	mountShareButtons(root);
 };
