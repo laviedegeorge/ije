@@ -7,7 +7,7 @@
  */
 import type { GardenContent, GardenGathering, GardenPhoto } from "@/components/garden/content";
 import { coupleNames, event } from "@/config/event";
-import { scheduleFor, type ScheduleEvent } from "@/data/schedule";
+import { isRsvpOpen, scheduleFor, type ScheduleEvent } from "@/data/schedule";
 
 const photo = (n: number | string, caption: string, focusX?: number): GardenPhoto => ({
 	src: `/assets/couple/${n}.webp`,
@@ -73,6 +73,8 @@ export type HomeInviteContent = GardenContent & {
 		/** Whether the guest may bring a plus one: their Plus Ones on the guest list, or unknown. */
 		plusOne: boolean;
 		deadline: string;
+		/** False once the deadline has passed: the chapter says so instead of showing the form. */
+		open: boolean;
 	} | null;
 	/** International format; for guests with questions, or who can't come. */
 	whatsApp: string;
@@ -125,6 +127,7 @@ export function homeInviteContent(guest: HomeGuest, now: Date = new Date()): Hom
 			code: guest.code,
 			plusOne: guest.plusOne === null || guest.plusOne > 0,
 			deadline: event.rsvpDeadline.label,
+			open: isRsvpOpen(now),
 		},
 		whatsApp: event.contactWhatsApp,
 		gifts: event.gifts,

@@ -1,4 +1,6 @@
 import type { APIRoute } from "astro";
+import { event } from "@/config/event";
+import { isRsvpOpen } from "@/data/schedule";
 import { isDbConfigured } from "@/lib/db";
 import { resolveInvitee } from "@/util/inviteList";
 import { normalizePhoneField } from "@/util/phoneNumber";
@@ -24,9 +26,19 @@ const json = (body: unknown, status = 200): Response =>
 /**
  * A reply to the invitation, sent from the RSVP chapter of a guest's personal link. The link's
  * code (`c`) says who is replying, so only invited guests can RSVP, and replying again changes
- * the earlier reply. `attending=no` declines; only the name and an optional message are kept.
+ * the earlier reply, until the RSVP deadline. `attending=no` declines; only the name and an optional message are kept.
  */
 export const POST: APIRoute = async ({ request }) => {
+	if (!isRsvpOpen(new Date())) {
+		return json(
+			{
+				ok: false,
+				kind: "closed",
+				message: `RSVPs closed on ${event.rsvpDeadline.label}.`,
+			},
+			403,
+		);
+	}
 	if (!isDbConfigured()) {
 		return json({ ok: false, kind: "not_configured" }, 503);
 	}

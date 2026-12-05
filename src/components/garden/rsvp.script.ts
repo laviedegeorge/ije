@@ -48,15 +48,16 @@ export function mountRsvp(root: HTMLElement): void {
       form.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid"));
       formError.hidden = true;
     };
-    const showError = (message: string, withWhatsApp = false) => {
+    /** "retry" adds "if it keeps happening, message us"; "closed" is past the deadline. */
+    const showError = (message: string, whatsApp: false | "retry" | "closed" = false) => {
       formError.replaceChildren(message);
-      if (withWhatsApp) {
+      if (whatsApp) {
         const link = document.createElement("a");
         link.href = contactWhatsAppHref;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
         link.textContent = "message us on WhatsApp";
-        formError.append(" If it keeps happening, ", link, ".");
+        formError.append(whatsApp === "closed" ? " If your plans have changed, " : " If it keeps happening, ", link, ".");
       }
       formError.hidden = false;
     };
@@ -80,7 +81,8 @@ export function mountRsvp(root: HTMLElement): void {
         return;
       }
       if (saved.kind === "validation") return showFieldErrors(saved.fieldErrors);
-      showError(saved.message, true);
+      if (saved.kind === "closed") return showError(saved.message, "closed");
+      showError(saved.message, "retry");
     };
 
     const showFieldErrors = (fieldErrors: Record<string, string>) => {

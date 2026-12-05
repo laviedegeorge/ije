@@ -104,6 +104,8 @@ const replyState = reply ? (reply.attending ? "accepted" : "declined") : "";
 {rsvp && (
   <template data-chapter="ask" data-expanded>
     <p class="eyebrow">We saved you a seat</p>
+    {rsvp.open ? (
+    <>
     <h2>Dear {firstName}, will you celebrate with us?</h2>
     <form class="rsvp-form" novalidate data-rsvp-form data-reply={replyState}>
       <input type="hidden" name="c" value={rsvp.code} />
@@ -178,6 +180,22 @@ const replyState = reply ? (reply.attending ? "accepted" : "declined") : "";
       <button class="linkish" type="button" data-rsvp-undo>Change my reply</button>
     </div>
     <p class="note">Please reply by {rsvp.deadline}. You can change your reply from this link.</p>
+    </>
+    ) : (
+    <div class="done" role="status">
+      <h3>RSVPs closed on {rsvp.deadline}.</h3>
+      {replyState === "accepted" ? (
+        <p>We have your reply, {firstName}: you're coming, and we can't wait to see you.</p>
+      ) : replyState === "declined" ? (
+        <p>We have your reply, {firstName}: you can't make it, and you'll be in our hearts on the day.</p>
+      ) : (
+        <p>We didn't get a reply from you, {firstName}.</p>
+      )}
+      <p>{replyState ? "If your plans have changed" : "If you'd still like to come"}, please message us on WhatsApp.</p>
+      <a class="linkish" href={waHref} target="_blank" rel="noopener noreferrer">Message us on WhatsApp</a>
+      {replyState === "accepted" ? <a class="linkish" href="/schedule">See the schedule</a> : null}
+    </div>
+    )}
   </template>
 )}
 

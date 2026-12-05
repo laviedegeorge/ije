@@ -12,7 +12,7 @@ import { parseApiBody } from "@/util/apiResponse";
 export type RsvpClientSubmitResult =
 	| { ok: true }
 	| { ok: false; kind: "validation"; fieldErrors: Record<string, string> }
-	| { ok: false; kind: "network" | "server" | "not_configured"; message: string };
+	| { ok: false; kind: "network" | "server" | "not_configured" | "closed"; message: string };
 
 /** POST form data to the site API (validates again server-side, then saves the reply). */
 export const submitRsvpFormData = async (
@@ -44,6 +44,10 @@ export const submitRsvpFormData = async (
 			);
 		}
 		return { ok: false, kind: "not_configured", message: RSVP_SUBMIT_COPY.notConfigured };
+	}
+
+	if (data?.kind === "closed") {
+		return { ok: false, kind: "closed", message: data.message ?? RSVP_SUBMIT_COPY.serverError };
 	}
 
 	if (response.status === 400 && data?.kind === "validation" && data.fieldErrors) {

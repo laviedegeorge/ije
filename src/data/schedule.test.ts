@@ -27,7 +27,7 @@ describe("scheduleFor", () => {
 		expect(trad.addressNote).toBe("This celebration has taken place.");
 		expect(at("2026-12-27T08:00:00+01:00")[1].venue).toBeUndefined();
 		const reception = (iso: string) => scheduleFor(new Date(iso)).days[1].events[1];
-		expect(reception("2026-12-26T09:00:00+01:00")).toMatchObject({ venue: "Keli's Events", mapHref: expect.stringContaining("Keli") });
+		expect(reception("2026-12-26T09:00:00+01:00")).toMatchObject({ venue: "Keli's Event Center", mapHref: expect.stringContaining("Keli") });
 		expect(reception("2026-12-25T09:00:00+01:00").venue).toBeUndefined();
 		expect(reception("2026-12-25T09:00:00+01:00").mapHref).toBeUndefined();
 	});

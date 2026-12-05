@@ -1,4 +1,4 @@
-import { coupleNames } from "@/config/event";
+import { coupleNames, event } from "@/config/event";
 import { googleCalendarHref, icsHref, type CalendarEvent } from "@/util/calendar";
 
 export type ScheduleEventIcon = "marriage" | "church" | "reception" | "party";
@@ -83,7 +83,7 @@ const colorsLabel = (colors: ColorOfTheDay[]): string =>
 const traditionalAddress =
   "Late Mr. Kenneth Chukwuma Ibekwe's Compound, Umunebo Obokwu, Obinze, Owerri West LGA, Imo State, Nigeria";
 const churchAddress = "St. James Anglican Church, Uzii, Owerri, Imo State, Nigeria";
-const receptionAddress = "Keli's Events, Owerri, Imo State, Nigeria";
+const receptionAddress = "Keli's Event Center, Owerri, Imo State, Nigeria";
 /** Where the celebrations are, as said on the days the address isn't. */
 const area = "Owerri, Imo State, Nigeria";
 
@@ -93,6 +93,9 @@ const WHITE_WEDDING_DAY = "2026-12-26";
 /** Today's date in Owerri (Africa/Lagos, which has no daylight saving), as YYYY-MM-DD. */
 export const owerriDate = (now: Date): string =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+
+/** Whether RSVPs are still taken at `now`: up to the end of the deadline day in Owerri. */
+export const isRsvpOpen = (now: Date): boolean => owerriDate(now) <= event.rsvpDeadline.iso;
 
 /**
  * The time to show the schedule for. In development `?preview-day=2026-12-23` pretends it is
@@ -175,7 +178,7 @@ const fullSchedule = (now: Date): SchedulePageData => {
             icon: "reception",
             title: "Reception",
             timeLabel: "After the church service",
-            venue: "Keli's Events",
+            venue: "Keli's Event Center",
             location: "Owerri, Imo State, Nigeria",
             mapHref:
               "https://www.google.com/maps/place/Keli%27s+Events/@5.5084325,7.0242503,17z/data=!3m1!4b1!4m6!3m5!1s0x104259c33f555f39:0x13017165718e4cca!8m2!3d5.5084325!4d7.0268252!16s%2Fg%2F11f043hn0z",

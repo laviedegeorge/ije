@@ -41,6 +41,21 @@ beforeEach(async () => {
 });
 
 describe("POST /api/rsvp", () => {
+	it("stops taking replies after the deadline (end of December 14 in Owerri)", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		try {
+			vi.setSystemTime(new Date("2026-12-14T22:30:00Z")); // 23:30 on the 14th in Owerri
+			expect((await post(validForm())).status).toBe(200);
+			vi.setSystemTime(new Date("2026-12-14T23:30:00Z")); // 00:30 on the 15th
+			const res = await post(validForm({ attending: "no" }));
+			expect(res.status).toBe(403);
+			expect(await res.json()).toMatchObject({ ok: false, kind: "closed" });
+			expect((await listRsvps())[0]).toMatchObject({ attending: true });
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("returns 503 when there's no database", async () => {
 		fakeDb.configured = false;
 		const res = await post(validForm());
