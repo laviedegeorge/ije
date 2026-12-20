@@ -1,40 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { celebrationEventsFor, owerriDate, scheduleFor } from "@/data/schedule";
+import { celebrationEvents, rsvpDeadlineNote, rsvpOpenFor, schedule } from "@/data/schedule";
 
-const at = (iso: string) => scheduleFor(new Date(iso)).days.map((d) => d.events[0]);
-
-describe("scheduleFor", () => {
-	it("hides every address and map before the days", () => {
-		for (const e of at("2026-12-05T12:00:00+01:00")) {
-			expect(e).not.toHaveProperty("venue");
-			expect(e).not.toHaveProperty("mapHref");
-			expect(e).not.toHaveProperty("directions");
-			expect(e.addressNote).toMatch(/shared here on/);
-		}
+describe("rsvpOpenFor", () => {
+	it("closes each celebration at 4 pm on its day, Owerri time", () => {
+		const at = (iso: string) => rsvpOpenFor(new Date(iso));
+		expect(at("2026-12-23T15:59:59+01:00")).toEqual({ traditional: true, white: true });
+		expect(at("2026-12-23T16:00:00+01:00")).toEqual({ traditional: false, white: true });
+		expect(at("2026-12-26T15:59:59+01:00")).toEqual({ traditional: false, white: true });
+		expect(at("2026-12-26T16:00:00+01:00")).toEqual({ traditional: false, white: false });
 	});
 
-	it("shows the traditional marriage's address on December 23 only, Owerri time", () => {
-		const [trad, church] = at("2026-12-22T23:30:00Z"); // 00:30 on the 23rd in Owerri
+	it("says when to reply by for what is still open", () => {
+		expect(rsvpDeadlineNote(new Date("2026-12-20T12:00:00+01:00"))).toMatch(/4 pm on December 23 .* 4 pm on December 26/);
+		expect(rsvpDeadlineNote(new Date("2026-12-24T12:00:00+01:00"))).toBe("Please reply by 4 pm on December 26 for the church wedding.");
+		expect(rsvpDeadlineNote(new Date("2026-12-27T12:00:00+01:00"))).toBeNull();
+	});
+});
+
+describe("schedule", () => {
+	it("shows every venue, address and map to everyone", () => {
+		const [trad, church, reception] = schedule.days.flatMap((d) => d.events);
 		expect(trad).toMatchObject({ venue: expect.any(String), mapHref: expect.any(String), directions: expect.any(String) });
-		expect(church.venue).toBeUndefined();
-		expect(at("2026-12-23T23:30:00Z")[0].venue).toBeUndefined(); // 00:30 on the 24th
-	});
-
-	it("shows the church's address on December 26 only", () => {
-		const [trad, church] = at("2026-12-26T09:00:00+01:00");
 		expect(church).toMatchObject({ venue: "St. James Anglican Church", mapHref: expect.any(String) });
-		expect(trad.venue).toBeUndefined();
-		expect(trad.addressNote).toBe("This celebration has taken place.");
-		expect(at("2026-12-27T08:00:00+01:00")[1].venue).toBeUndefined();
-		const reception = (iso: string) => scheduleFor(new Date(iso)).days[1].events[1];
-		expect(reception("2026-12-26T09:00:00+01:00")).toMatchObject({ venue: "Keli's Event Center", mapHref: expect.stringContaining("Keli") });
-		expect(reception("2026-12-25T09:00:00+01:00").venue).toBeUndefined();
-		expect(reception("2026-12-25T09:00:00+01:00").mapHref).toBeUndefined();
+		expect(reception).toMatchObject({ venue: "Keli's Event Center", mapHref: expect.stringContaining("Keli") });
 	});
 
-	it("keeps the address out of calendar entries until the day", () => {
-		expect(celebrationEventsFor(new Date("2026-12-05T12:00:00Z")).white.location).toBe("Owerri, Imo State, Nigeria");
-		expect(celebrationEventsFor(new Date("2026-12-26T12:00:00Z")).white.location).toMatch(/St\. James/);
-		expect(owerriDate(new Date("2026-12-25T23:00:00Z"))).toBe("2026-12-26");
+	it("puts the addresses in the calendar entries", () => {
+		expect(celebrationEvents.traditional.location).toMatch(/Ibekwe's Compound/);
+		expect(celebrationEvents.white.location).toMatch(/St\. James/);
+		expect(celebrationEvents.white.details).toMatch(/Keli's Event Center/);
 	});
 });

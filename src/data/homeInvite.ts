@@ -7,7 +7,7 @@
  */
 import type { GardenContent, GardenGathering, GardenPhoto } from "@/components/garden/content";
 import { coupleNames, event } from "@/config/event";
-import { isRsvpOpen, scheduleFor, type ScheduleEvent } from "@/data/schedule";
+import { rsvpDeadlineNote, rsvpOpenFor, schedule, type Celebration, type ScheduleEvent } from "@/data/schedule";
 
 const photo = (n: number | string, caption: string, focusX?: number): GardenPhoto => ({
 	src: `/assets/couple/${n}.webp`,
@@ -24,11 +24,11 @@ const couple = {
 	p8: photo(8, "Always"),
 };
 
-/** An event's place for the Schedule chapter: the venue on the day, otherwise when it'll be shared. */
-const place = (e: ScheduleEvent) => (e.venue ? `${e.venue}, ${e.location}.` : `In Owerri. ${e.addressNote ?? ""}`.trim());
+/** An event's place for the Schedule chapter: its venue and address. */
+const place = (e: ScheduleEvent) => (e.venue ? `${e.venue}, ${e.location}.` : "In Owerri.");
 
-/** The celebrations, as the board and the Schedule chapter show them at `now`. */
-const celebrationsAt = (schedule: ReturnType<typeof scheduleFor>): GardenGathering[] => {
+/** The celebrations, as the board and the Schedule chapter show them. */
+const celebrations = (): GardenGathering[] => {
 	const [traditionalDay, churchDay] = schedule.days;
 	const traditional = traditionalDay.events[0];
 	const [church, reception] = churchDay.events;
@@ -64,17 +64,21 @@ const celebrationsAt = (schedule: ReturnType<typeof scheduleFor>): GardenGatheri
 export type HomeInviteContent = GardenContent & {
 	welcome: { eyebrow: string; note: string };
 	gallery: GardenPhoto[];
-	/** Travel & dress: each celebration's venue, directions and colours of the day. */
-	venues: { dayLabel: string; event: ScheduleEvent }[];
+	/**
+	 * Travel & dress: each event's venue, directions and colours of the day. The RSVP's thank-you
+	 * shows the ones of the celebrations the guest said yes to.
+	 */
+	venues: { celebration: Celebration; dayLabel: string; event: ScheduleEvent }[];
 	/** The RSVP chapter, for an invited guest only. */
 	rsvp: {
 		/** The `c` of their link; the reply is saved against it. */
 		code: string;
 		/** Whether the guest may bring a plus one: their Plus Ones on the guest list, or unknown. */
 		plusOne: boolean;
-		deadline: string;
-		/** False once the deadline has passed: the chapter says so instead of showing the form. */
-		open: boolean;
+		/** "Please reply by …" for the celebrations still open; null once RSVPs are over. */
+		deadline: string | null;
+		/** Which celebrations still take replies: a closed one leaves the form, and once both have the chapter says RSVPs are over. */
+		open: Record<Celebration, boolean>;
 	} | null;
 	/** International format; for guests with questions, or who can't come. */
 	whatsApp: string;
@@ -85,7 +89,6 @@ export type HomeInviteContent = GardenContent & {
 export type HomeGuest = { name: string; code: string; plusOne: number | null } | null;
 
 export function homeInviteContent(guest: HomeGuest, now: Date = new Date()): HomeInviteContent {
-	const schedule = scheduleFor(now);
 	// "story" (the easel) joins between Welcome and Gallery once there is a story to tell; until then
 	// the portrait on the easel is part of the scenery.
 	const chapters: GardenContent["chapters"] = [
@@ -118,16 +121,18 @@ export function homeInviteContent(guest: HomeGuest, now: Date = new Date()): Hom
 			note: "Tap anything in the garden to explore.",
 		},
 		story: { eyebrow: "Our story", headline: "", paragraphs: [], portrait: couple.p6 },
-		gathering: { eyebrow: "Schedule", headline: "Two days of celebration", items: celebrationsAt(schedule) },
+		gathering: { eyebrow: "Schedule", headline: "Two days of celebration", items: celebrations() },
 		signs: ["Traditional · Dec 23", "Wedding · Dec 26", "Colours of the day"],
 		wall: [couple.p4, couple.p7, couple.p5],
 		gallery: [couple.hero, couple.p4, couple.p5, couple.p6, couple.p7, couple.p8],
-		venues: schedule.days.flatMap((day) => day.events.map((event) => ({ dayLabel: day.dayLabel, event }))),
+		venues: schedule.days.flatMap((day, i) =>
+			day.events.map((event) => ({ celebration: i === 0 ? ("traditional" as const) : ("white" as const), dayLabel: day.dayLabel, event })),
+		),
 		rsvp: guest && {
 			code: guest.code,
 			plusOne: guest.plusOne === null || guest.plusOne > 0,
-			deadline: event.rsvpDeadline.label,
-			open: isRsvpOpen(now),
+			deadline: rsvpDeadlineNote(now),
+			open: rsvpOpenFor(now),
 		},
 		whatsApp: event.contactWhatsApp,
 		gifts: event.gifts,

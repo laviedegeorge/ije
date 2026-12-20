@@ -344,3 +344,7 @@
   .garden .choice { flex-direction: column; }
 }
 
+
+/* The RSVP thank-you's "Where to come" (VenueList.astro). */
+.garden .rsvp-venues { margin: 14px 0 12px; }
+.garden .rsvp-venues .venue { border-top: 0; padding-block: 8px; }

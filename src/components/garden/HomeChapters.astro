@@ -7,6 +7,7 @@
 import type { HomeInviteContent } from "@/data/homeInvite";
 import { RSVP_FIELD, RSVP_HONEYPOT_FIELD } from "@/util/rsvpForm";
 import type { Rsvp } from "@/util/rsvpStore";
+import VenueList from "@/components/garden/VenueList.astro";
 
 interface Props {
   content: HomeInviteContent;
@@ -23,6 +24,11 @@ const waHref = `https://wa.me/${content.whatsApp.replace(/\D/g, "")}`;
 const accepted = reply?.attending ? reply : null;
 const country = accepted?.country ?? "nigeria";
 const replyState = reply ? (reply.attending ? "accepted" : "declined") : "";
+// A celebration that has closed leaves the form; the guest's saved yes to it stays (the server keeps it).
+const rsvpOpen = rsvp ? rsvp.open.traditional || rsvp.open.white : false;
+// Where to come, shown once the guest has accepted: the venues of the celebrations they said yes
+// to. rsvp.script.ts follows the boxes they tick when they send a new reply.
+const comingTo = { traditional: accepted?.traditional ?? false, white: accepted?.white ?? false };
 ---
 
 <template data-chapter="welcome">
@@ -82,7 +88,7 @@ const replyState = reply ? (reply.attending ? "accepted" : "declined") : "";
       <div class="venue">
         <h3>{event.title}</h3>
         <p class="venue-when">{dayLabel}{event.timeLabel ? ` · ${event.timeLabel}` : ""}</p>
-        {event.venue ? <p>{event.venue}, {event.location}.</p> : <p>{event.addressNote}</p>}
+        {event.venue ? <p>{event.venue}, {event.location}.</p> : null}
         {event.directions ? <p class="note">{event.directions}</p> : null}
         {event.notes ? <p class="note">{event.notes}</p> : null}
         {event.mapHref ? <a class="linkish" href={event.mapHref} target="_blank" rel="noopener noreferrer">Open in Maps</a> : null}
@@ -104,7 +110,7 @@ const replyState = reply ? (reply.attending ? "accepted" : "declined") : "";
 {rsvp && (
   <template data-chapter="ask" data-expanded>
     <p class="eyebrow">We saved you a seat</p>
-    {rsvp.open ? (
+    {rsvpOpen ? (
     <>
     <h2>Dear {firstName}, will you celebrate with us?</h2>
     <form class="rsvp-form" novalidate data-rsvp-form data-reply={replyState}>
@@ -137,8 +143,16 @@ const replyState = reply ? (reply.attending ? "accepted" : "declined") : "";
       <fieldset class="field">
         <legend>Celebrations you'll attend</legend>
         <div class="choice">
-          <label><input type="checkbox" name={RSVP_FIELD.eventTraditional} value="yes" checked={accepted ? accepted.traditional : true} /><span>Traditional<br /><small>Wed, Dec 23</small></span></label>
-          <label><input type="checkbox" name={RSVP_FIELD.eventWhite} value="yes" checked={accepted ? accepted.white : true} /><span>Church &amp; reception<br /><small>Sat, Dec 26</small></span></label>
+          {rsvp.open.traditional ? (
+            <label><input type="checkbox" name={RSVP_FIELD.eventTraditional} value="yes" checked={accepted ? accepted.traditional : true} /><span>Traditional<br /><small>Wed, Dec 23</small></span></label>
+          ) : accepted?.traditional ? (
+            <input type="hidden" name={RSVP_FIELD.eventTraditional} value="yes" />
+          ) : null}
+          {rsvp.open.white ? (
+            <label><input type="checkbox" name={RSVP_FIELD.eventWhite} value="yes" checked={accepted ? accepted.white : true} /><span>Church &amp; reception<br /><small>Sat, Dec 26</small></span></label>
+          ) : accepted?.white ? (
+            <input type="hidden" name={RSVP_FIELD.eventWhite} value="yes" />
+          ) : null}
         </div>
         <small class="field-error" data-error-for="events"></small>
       </fieldset>
@@ -170,6 +184,7 @@ const replyState = reply ? (reply.attending ? "accepted" : "declined") : "";
     <div class="done" role="status" hidden data-rsvp-done>
       <h3>See you there, <span data-rsvp-first>{firstName}</span>.</h3>
       <p>Your RSVP is in. We'll be in touch on WhatsApp nearer the day.</p>
+      <VenueList venues={content.venues} comingTo={comingTo} />
       <a class="linkish" href="/schedule">See the schedule and add it to your calendar</a>
       <button class="linkish" type="button" data-rsvp-undo>Change my reply</button>
     </div>
@@ -179,21 +194,20 @@ const replyState = reply ? (reply.attending ? "accepted" : "declined") : "";
       <a class="linkish" href={waHref} target="_blank" rel="noopener noreferrer">Send us a message on WhatsApp</a>
       <button class="linkish" type="button" data-rsvp-undo>Change my reply</button>
     </div>
-    <p class="note">Please reply by {rsvp.deadline}. You can change your reply from this link.</p>
+    <p class="note">{rsvp.deadline} You can change your reply from this link.</p>
     </>
     ) : (
     <div class="done" role="status">
-      <h3>RSVPs closed on {rsvp.deadline}.</h3>
+      <h3>RSVPs are closed.</h3>
       {replyState === "accepted" ? (
-        <p>We have your reply, {firstName}: you're coming, and we can't wait to see you.</p>
-      ) : replyState === "declined" ? (
-        <p>We have your reply, {firstName}: you can't make it, and you'll be in our hearts on the day.</p>
+        <>
+          <p>Thank you for celebrating with us, {firstName}.</p>
+          <VenueList venues={content.venues} comingTo={comingTo} />
+        </>
       ) : (
-        <p>We didn't get a reply from you, {firstName}.</p>
+        <p>Thank you, {firstName}. You were in our hearts on the day.</p>
       )}
-      <p>{replyState ? "If your plans have changed" : "If you'd still like to come"}, please message us on WhatsApp.</p>
-      <a class="linkish" href={waHref} target="_blank" rel="noopener noreferrer">Message us on WhatsApp</a>
-      {replyState === "accepted" ? <a class="linkish" href="/schedule">See the schedule</a> : null}
+      <a class="linkish" href={waHref} target="_blank" rel="noopener noreferrer">Send us a message on WhatsApp</a>
     </div>
     )}
   </template>

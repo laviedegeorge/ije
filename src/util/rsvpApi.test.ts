@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", async () => (await import("@/test/fakeDb")).fakeDbModule);
 vi.mock("@/util/notify", async (importOriginal) => ({
@@ -33,6 +33,9 @@ const post = async (form: FormData): Promise<Response> => {
 };
 
 beforeEach(async () => {
+	// Before either celebration closes.
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(new Date("2026-12-20T12:00:00+01:00"));
 	fakeDb.reset();
 	vi.mocked(sendTelegram).mockClear();
 	vi.spyOn(console, "error").mockImplementation(() => {});
@@ -40,20 +43,66 @@ beforeEach(async () => {
 	await seedGuest({ code: "CHI222", name: "Chidi Okafor" });
 });
 
+afterEach(() => {
+	vi.useRealTimers();
+});
+
 describe("POST /api/rsvp", () => {
-	it("stops taking replies after the deadline (end of December 14 in Owerri)", async () => {
-		vi.useFakeTimers({ toFake: ["Date"] });
-		try {
-			vi.setSystemTime(new Date("2026-12-14T22:30:00Z")); // 23:30 on the 14th in Owerri
-			expect((await post(validForm())).status).toBe(200);
-			vi.setSystemTime(new Date("2026-12-14T23:30:00Z")); // 00:30 on the 15th
-			const res = await post(validForm({ attending: "no" }));
-			expect(res.status).toBe(403);
-			expect(await res.json()).toMatchObject({ ok: false, kind: "closed" });
-			expect((await listRsvps())[0]).toMatchObject({ attending: true });
-		} finally {
-			vi.useRealTimers();
-		}
+	it("stops taking replies at 4 pm on December 26 in Owerri", async () => {
+		vi.setSystemTime(new Date("2026-12-26T15:59:00+01:00"));
+		expect((await post(validForm({ [RSVP_FIELD.eventWhite]: "yes" }))).status).toBe(200);
+		vi.setSystemTime(new Date("2026-12-26T16:00:00+01:00"));
+		const res = await post(validForm({ attending: "no" }));
+		expect(res.status).toBe(403);
+		expect(await res.json()).toMatchObject({ ok: false, kind: "closed" });
+		expect((await listRsvps())[0]).toMatchObject({ attending: true });
+	});
+
+	it("takes the traditional marriage out at 4 pm on December 23, keeping the saved answer", async () => {
+		vi.setSystemTime(new Date("2026-12-23T15:59:00+01:00"));
+		await post(validForm()); // traditional only
+		vi.setSystemTime(new Date("2026-12-23T16:00:00+01:00"));
+		// The form no longer has the box: adding the church wedding keeps the traditional yes.
+		const both = validForm({ [RSVP_FIELD.eventWhite]: "yes" });
+		both.delete(RSVP_FIELD.eventTraditional);
+		expect((await post(both)).status).toBe(200);
+		expect((await listRsvps())[0]).toMatchObject({ attending: true, traditional: true, white: true });
+
+		// Someone who hadn't said yes to it can't add it now.
+		const late = validForm({ c: "CHI222", [RSVP_FIELD.eventWhite]: "yes" });
+		expect((await post(late)).status).toBe(200);
+		const chidi = (await listRsvps()).find((r) => r.guestId === fakeDb.guest.rows[1].id);
+		expect(chidi).toMatchObject({ traditional: false, white: true });
+
+		// Only the closed one ticked: nothing left to attend.
+		const res = await post(validForm({ c: "CHI222" }));
+		expect(res.status).toBe(400);
+		expect((await res.json()).fieldErrors.events).toBeDefined();
+	});
+
+	it("keeps a guest down for the traditional marriage when they decline afterwards", async () => {
+		await post(validForm({ [RSVP_FIELD.eventWhite]: "yes" }));
+		vi.setSystemTime(new Date("2026-12-24T09:00:00+01:00"));
+		const no = new FormData();
+		no.set("c", "ADA111");
+		no.set("attending", "no");
+		expect((await post(no)).status).toBe(200);
+		expect((await listRsvps())[0]).toMatchObject({
+			attending: true,
+			traditional: true,
+			white: false,
+			phone: "+2348031234567",
+		});
+	});
+
+	it("saves a plain no after the traditional marriage for a guest who wasn't coming to it", async () => {
+		vi.setSystemTime(new Date("2026-12-24T09:00:00+01:00"));
+		await post(validForm({ [RSVP_FIELD.eventWhite]: "yes" }));
+		const no = new FormData();
+		no.set("c", "ADA111");
+		no.set("attending", "no");
+		expect((await post(no)).status).toBe(200);
+		expect((await listRsvps())[0]).toMatchObject({ attending: false, traditional: false, white: false });
 	});
 
 	it("returns 503 when there's no database", async () => {

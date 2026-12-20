@@ -35,6 +35,18 @@ export function mountRsvp(root: HTMLElement): void {
     };
     show(reply);
 
+    // The thank-you shows where to come: the venues of the celebrations ticked in this reply. A
+    // celebration that has closed has no box, and keeps what the page was served with.
+    const showVenuesFor = (data: FormData) => {
+      const fields = { traditional: RSVP_FIELD.eventTraditional, white: RSVP_FIELD.eventWhite };
+      for (const [celebration, field] of Object.entries(fields)) {
+        if (!form.querySelector(`input[type="checkbox"][name="${field}"]`)) continue;
+        for (const venue of done.querySelectorAll<HTMLElement>(`[data-venue-for="${celebration}"]`)) {
+          venue.hidden = data.get(field) !== "yes";
+        }
+      }
+    };
+
     // Fields that only matter for some answers.
     const country = form.querySelector<HTMLSelectElement>("[data-country]")!;
     const otherCountry = form.querySelector<HTMLElement>("[data-other-country]")!;
@@ -74,6 +86,7 @@ export function mountRsvp(root: HTMLElement): void {
 
       if (saved.ok) {
         reply = answer;
+        if (answer === "accepted") showVenuesFor(data);
         const first = String(data.get(RSVP_FIELD.fullName) ?? "").trim().split(/\s+/)[0];
         for (const name of panel.querySelectorAll("[data-rsvp-first]")) if (first) name.textContent = first;
         show(reply);

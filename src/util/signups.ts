@@ -78,8 +78,25 @@ export const listSignups = async (list: SignupList): Promise<InterestResponse[]>
 	(await db().signup.findMany({ where: { list }, orderBy: { createdAt: "desc" } })).map(toResponse);
 
 /**
+ * The reply a confirmed groomsman counts as: coming, to the events they chose on /join, with the
+ * WhatsApp number and email from their sign-up.
+ */
+export const rsvpFromSignup = (
+	signup: { events: string; whatsapp: string; email: string },
+	guestName: string,
+) => ({
+	name: guestName,
+	attending: true,
+	phone: signup.whatsapp || null,
+	email: signup.email || null,
+	traditional: signup.events === INTEREST_EVENT_LABELS.traditional || signup.events === INTEREST_EVENT_LABELS.both,
+	white: signup.events === INTEREST_EVENT_LABELS.white || signup.events === INTEREST_EVENT_LABELS.both,
+	relationship: "Groomsman",
+});
+
+/**
  * Sets a sign-up's status. Confirming adds the list to the guest's Source and gives them at
- * least one plus one.
+ * least one plus one. A confirmed groomsman who hasn't replied is also recorded as coming.
  */
 export const setSignupStatus = async (id: string, status: ResponseStatus): Promise<boolean> => {
 	return db().$transaction(async (tx) => {
@@ -99,6 +116,9 @@ export const setSignupStatus = async (id: string, status: ResponseStatus): Promi
 				where: { id: guest.id },
 				data: { source: sources.join(", "), plusOne: Math.max(guest.plusOne, 1) },
 			});
+			if (signup.list === "groomsmen" && !(await tx.rsvp.findUnique({ where: { guestId: guest.id } }))) {
+				await tx.rsvp.create({ data: { guestId: guest.id, ...rsvpFromSignup(signup, guest.name) } });
+			}
 		}
 		return true;
 	});

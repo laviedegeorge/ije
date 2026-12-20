@@ -3,9 +3,8 @@ import ContentCard from "@/components/ContentCard.astro";
 import HeroPageSurface from "@/components/HeroPageSurface.astro";
 import { contactWhatsAppHref } from "@/config/event";
 import { weddingFaqFor } from "@/data/faq";
-import { scheduleNow } from "@/data/schedule";
 
-const weddingFaq = weddingFaqFor(scheduleNow(Astro.url));
+const weddingFaq = weddingFaqFor();
 ---
 
 <HeroPageSurface
