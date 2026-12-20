@@ -1,5 +1,5 @@
 import { event, isPageEnabled } from "@/config/event";
-import { scheduleFor } from "@/data/schedule";
+import { schedule } from "@/data/schedule";
 
 export type FaqAnswerPart = { type: "text"; value: string } | { type: "link"; label: string; href: string; external?: boolean };
 
@@ -8,13 +8,12 @@ export type FaqItem = {
 	answer: FaqAnswerPart[];
 };
 
-/** Where an event is: its venue on the day itself, otherwise only the town (see scheduleFor). */
+/** Where an event is: its venue and address. */
 const where = (e: { venue?: string; location?: string }) => (e.venue ? `at ${e.venue}, ${e.location}` : "in Owerri");
 
 // Dates, times and colours come from the schedule so the two pages always agree.
-export const weddingFaqFor = (now: Date): FaqItem[] => {
-	const schedulePageData = scheduleFor(now);
-	const [tradDay, churchDay] = schedulePageData.days;
+export const weddingFaqFor = (): FaqItem[] => {
+	const [tradDay, churchDay] = schedule.days;
 	const tradEvent = tradDay.events[0];
 	const [churchEvent, receptionEvent] = churchDay.events;
 	const colourNames = (e: typeof tradEvent) => (e.colorsOfTheDay ?? []).map((c) => c.name).join(", ");
@@ -30,7 +29,7 @@ export const weddingFaqFor = (now: Date): FaqItem[] => {
 				{ type: "link", label: "Schedule", href: "/schedule" },
 				{
 					type: "text",
-					value: " to add each event to your calendar. Each venue's address and map appear there on the day of that celebration.",
+					value: " for each venue's map and directions, and to add each event to your calendar.",
 				},
 			],
 		},
@@ -79,7 +78,7 @@ export const weddingFaqFor = (now: Date): FaqItem[] => {
 			answer: [
 				{
 					type: "text",
-					value: `Please RSVP by ${event.rsvpDeadline.label}, from the personal invitation link we sent you. It helps us plan for everyone.`,
+					value: `Please RSVP by ${event.rsvpClose.traditional.label} for the traditional marriage, and by ${event.rsvpClose.white.label} for the church wedding, from the personal invitation link we sent you. It helps us plan for everyone.`,
 				},
 			],
 		},

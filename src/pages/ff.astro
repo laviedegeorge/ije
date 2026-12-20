@@ -4,11 +4,10 @@ import GardenExperience from "@/components/garden/GardenExperience.astro";
 import FfChapters from "@/components/garden/FfChapters.astro";
 import { coupleNames } from "@/config/event";
 import { ffInviteContentFor } from "@/data/ffInvite";
-import { scheduleNow } from "@/data/schedule";
 import { invitePreviewImage } from "@/data/shareInvite";
 import { siteTitleSuffix } from "@/data/site-nav";
 
-const ffInviteContent = ffInviteContentFor(scheduleNow(Astro.url));
+const ffInviteContent = ffInviteContentFor();
 
 // Nonye's personal invitation. A full-screen 3D page, so it skips the site header and footer.
 const title = `For my FF · ${siteTitleSuffix}`;

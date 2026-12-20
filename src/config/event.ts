@@ -43,9 +43,13 @@ export const event = {
   countdownTarget: "2026-12-26T10:00:00+01:00",
   countdownLabel: "December 26, 2026",
 
-  rsvpDeadline: {
-    iso: "2026-12-14",
-    label: "December 14, 2026",
+  /**
+   * When each celebration stops taking RSVPs (ISO 8601 with UTC offset). After one closes its box
+   * leaves the RSVP form; once both have, RSVPs are over.
+   */
+  rsvpClose: {
+    traditional: { at: "2026-12-23T16:00:00+01:00", label: "4 pm on December 23" },
+    white: { at: "2026-12-26T16:00:00+01:00", label: "4 pm on December 26" },
   },
 
   /**

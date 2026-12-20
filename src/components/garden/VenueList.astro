@@ -1,0 +1,29 @@
+---
+/**
+ * Where to come, in the RSVP's thank-you: the venue, address and map of each celebration the
+ * guest accepted. Every celebration is rendered, the ones they didn't choose hidden, so
+ * rsvp.script.ts can follow a changed reply (data-venue-for).
+ */
+import type { HomeInviteContent } from "@/data/homeInvite";
+import type { Celebration } from "@/data/schedule";
+
+interface Props {
+  venues: HomeInviteContent["venues"];
+  comingTo: Record<Celebration, boolean>;
+}
+
+const { venues, comingTo } = Astro.props;
+---
+
+<div class="rsvp-venues" data-rsvp-venues>
+  <p class="swatches-label">Where to come</p>
+  {venues.map(({ celebration, dayLabel, event }) => (
+    <div class="venue" data-venue-for={celebration} hidden={!comingTo[celebration]}>
+      <h3>{event.title}</h3>
+      <p class="venue-when">{dayLabel}{event.timeLabel ? ` · ${event.timeLabel}` : ""}</p>
+      {event.venue ? <p>{event.venue}, {event.location}.</p> : null}
+      {event.directions ? <p class="note">{event.directions}</p> : null}
+      {event.mapHref ? <a class="linkish" href={event.mapHref} target="_blank" rel="noopener noreferrer">Open in Maps</a> : null}
+    </div>
+  ))}
+</div>

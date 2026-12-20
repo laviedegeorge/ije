@@ -9,7 +9,7 @@
  */
 import type { GardenContent, GardenPhoto } from "@/components/garden/content";
 import { event } from "@/config/event";
-import { scheduleFor } from "@/data/schedule";
+import { schedule } from "@/data/schedule";
 
 const media = (name: string) => `/assets/ff/${name}`;
 const photo = (n: number, caption: string, focusX?: number): GardenPhoto => ({
@@ -35,13 +35,12 @@ const memories = {
 	video6: video(6, "Not by blood. By years."),
 };
 
-/** An event's place: the venue on the day itself, otherwise when it'll be shared (see scheduleFor). */
-const place = (e: { venue?: string; location?: string; addressNote?: string }) =>
-	e.venue ? `${e.venue}, ${e.location}.` : `In Owerri. ${e.addressNote ?? ""}`.trim();
+/** An event's place: its venue and address. */
+const place = (e: { venue?: string; location?: string }) => (e.venue ? `${e.venue}, ${e.location}.` : "In Owerri.");
 
-/** The celebrations as /ff shows them at `now`. */
-const gatheringItems = (now: Date): FfInviteContent["gathering"]["items"] => {
-	const [traditionalDay, churchDay] = scheduleFor(now).days;
+/** The celebrations as /ff shows them. */
+const gatheringItems = (): FfInviteContent["gathering"]["items"] => {
+	const [traditionalDay, churchDay] = schedule.days;
 	const traditional = traditionalDay.events[0];
 	const [church, reception] = churchDay.events;
 	return [
@@ -163,8 +162,8 @@ const ffInviteBase: FfInviteContent = {
 	},
 };
 
-/** /ff at `now`: the venues only show on their own day. */
-export const ffInviteContentFor = (now: Date): FfInviteContent => ({
+/** /ff, with every venue and address. */
+export const ffInviteContentFor = (): FfInviteContent => ({
 	...ffInviteBase,
-	gathering: { ...ffInviteBase.gathering!, items: gatheringItems(now) },
+	gathering: { ...ffInviteBase.gathering!, items: gatheringItems() },
 });

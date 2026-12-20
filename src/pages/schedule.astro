@@ -4,11 +4,11 @@ import ColorsOfTheDay from "@/components/ColorsOfTheDay.astro";
 import EventIcon from "@/components/EventIcon.astro";
 import { coupleFullNames, event } from "@/config/event";
 import { siteTitleSuffix } from "@/data/site-nav";
-import { scheduleFor, scheduleNow } from "@/data/schedule";
+import { schedule } from "@/data/schedule";
 
 const title = `Schedule · ${siteTitleSuffix}`;
 const description = `Ceremony schedule for ${coupleFullNames}, including event dates and venues in ${event.locationLabel}.`;
-const schedulePageData = scheduleFor(scheduleNow(Astro.url));
+const schedulePageData = schedule;
 const canonicalHref = new URL("/schedule", Astro.url.origin).href;
 ---
 
@@ -59,9 +59,6 @@ const canonicalHref = new URL("/schedule", Astro.url.origin).href;
                         event.location
                       )}
                     </p>
-                  ) : null}
-                  {event.addressNote ? (
-                    <p class="schedule-event-card__location">{event.addressNote}</p>
                   ) : null}
                   {event.colorsOfTheDay ? (
                     <ColorsOfTheDay colors={event.colorsOfTheDay} />
