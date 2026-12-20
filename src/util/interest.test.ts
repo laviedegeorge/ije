@@ -234,11 +234,47 @@ describe("setSignupStatus", () => {
 		expect((await listSignups("groomsmen"))[0].status).toBe("Confirmed");
 	});
 
+	it("records a confirmed groomsman as coming, to the events they chose", async () => {
+		await call(postJoin, form({ c: "ADA111", [INTEREST_FIELD.events]: "traditional" }));
+		const [signup] = await listSignups("groomsmen");
+		await setSignupStatus(signup.id, "Confirmed");
+		const ada = fakeDb.guest.rows.find((g) => g.code === "ADA111")!;
+		expect(fakeDb.rsvp.rows).toHaveLength(1);
+		expect(fakeDb.rsvp.rows[0]).toMatchObject({
+			guestId: ada.id,
+			name: ada.name,
+			attending: true,
+			phone: "+2348031234567",
+			email: "ada@example.com",
+			traditional: true,
+			white: false,
+			relationship: "Groomsman",
+		});
+	});
+
+	it("keeps a groomsman's own reply when confirming them", async () => {
+		await call(postJoin, form({ c: "ADA111" }));
+		const ada = fakeDb.guest.rows.find((g) => g.code === "ADA111")!;
+		await fakeDb.rsvp.create({ data: { guestId: ada.id, name: "Ada Obi", attending: false } });
+		const [signup] = await listSignups("groomsmen");
+		await setSignupStatus(signup.id, "Confirmed");
+		expect(fakeDb.rsvp.rows).toHaveLength(1);
+		expect(fakeDb.rsvp.rows[0].attending).toBe(false);
+	});
+
+	it("doesn't record a reply for a confirmed asoebi sign-up", async () => {
+		await call(postAsoebi, form({ c: "ADA111" }));
+		const [signup] = await listSignups("asoebi");
+		await setSignupStatus(signup.id, "Confirmed");
+		expect(fakeDb.rsvp.rows).toHaveLength(0);
+	});
+
 	it("only changes the status when declining", async () => {
 		await call(postJoin, form({ c: "ADA111" }));
 		const [signup] = await listSignups("groomsmen");
 		await setSignupStatus(signup.id, "Declined");
 		expect(fakeDb.guest.rows.find((g) => g.code === "ADA111")).toMatchObject({ source: "", plusOne: 0 });
+		expect(fakeDb.rsvp.rows).toHaveLength(0);
 	});
 
 	it("reports a sign-up that no longer exists", async () => {
